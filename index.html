@@ -103,8 +103,11 @@
   /* Empty / onboarding */
   .empty { text-align: center; padding: 36px 20px; }
   .empty .big-icon { width: 72px; height: 72px; border-radius: 20px; background: var(--green-soft); display: grid; place-items: center; margin: 0 auto 16px; }
-  .examples { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 14px 0 20px; }
-  .examples span { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--muted); }
+  .btn.google { background: #fff; border-color: var(--border); color: var(--text); }
+  .btn.google:hover { background: #FAFAF7; }
+  .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 16px 0; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .invite-banner { background: var(--purple-soft); border-radius: var(--r-input); padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
 
   /* Member rows */
   .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
@@ -166,7 +169,8 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  signOut, sendPasswordResetEmail, sendEmailVerification, updateProfile
+  signOut, updateProfile, GoogleAuthProvider, signInWithPopup,
+  applyActionCode, verifyPasswordResetCode, confirmPasswordReset
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, doc, setDoc, updateDoc, addDoc, getDocs, collection, query, where,
@@ -199,6 +203,9 @@ const S = {
   authError: '',
   authBusy: false,
   resetSent: false,
+  inviteParam: params.get('invite'),
+  inviteInfo: null,
+  action: (params.get('mode') && params.get('oobCode')) ? { mode: params.get('mode'), code: params.get('oobCode'), state: 'working' } : null,
   pendingName: '',
   locations: [],
   locationsLoaded: false,
@@ -248,6 +255,8 @@ function setBusy(btn, busy, label) {
 function friendlyAuthError(err) {
   const code = err?.code || '';
   if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) return 'Email or password is incorrect.';
+  if (code.includes('popup-blocked')) return 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.';
+  if (code.includes('account-exists-with-different-credential')) return 'That email already has an account. Log in with your email and password.';
   if (code.includes('email-already-in-use')) return 'An account with that email already exists. Try logging in.';
   if (code.includes('weak-password')) return 'Password must be at least 6 characters.';
   if (code.includes('invalid-email')) return 'That email address doesn\'t look right.';
@@ -255,6 +264,8 @@ function friendlyAuthError(err) {
   if (code.includes('network')) return 'Network error. Check your connection.';
   return err?.message || 'Something went wrong.';
 }
+
+const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 
 const ICONS = {
   box: (c = '#fff', s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>`,
@@ -323,10 +334,124 @@ onAuthStateChanged(auth, async user => {
     render();
     return;
   }
+  // Signed in: tidy invite/signup params out of the address bar (keep email-action params until handled)
+  if (!S.action && (params.get('invite') || params.get('signup'))) {
+    try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+  }
   try { await ensureUserDocs(user); } catch (e) { console.error('ensureUserDocs', e); }
   startListeners();
   render();
 });
+
+// ===================== Invite link info (prefills the email field) =====================
+async function loadInviteInfo() {
+  if (!S.inviteParam) return;
+  try {
+    const j = await callWorkerPublic({ action: 'inviteInfo', inviteId: S.inviteParam });
+    if (!j.invite) return;
+    S.inviteInfo = j.invite;
+    // Fill fields in place so anything already typed isn't wiped
+    ['s-email', 'l-email', 'r-email'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && !el.value) el.value = j.invite.email;
+    });
+    const b = document.getElementById('invite-banner');
+    if (b) b.innerHTML = inviteBannerHtml();
+  } catch (e) { console.warn('invite info', e); }
+}
+
+function inviteBannerHtml() {
+  const i = S.inviteInfo;
+  if (!i) return '';
+  return `<div class="invite-banner"><b>${esc(i.invitedByName || 'Someone')}</b> invited you to <b>${esc(i.locationName)}</b>. ${S.authMode === 'signup' ? 'Create your account' : 'Log in'} with <b>${esc(i.email)}</b> to join.</div>`;
+}
+
+loadInviteInfo();
+
+// ===================== Email links (confirm email / reset password) =====================
+async function handleEmailAction() {
+  const a = S.action;
+  if (!a) return;
+  try {
+    if (a.mode === 'verifyEmail') {
+      await applyActionCode(auth, a.code);
+      a.state = 'verified';
+    } else if (a.mode === 'resetPassword') {
+      a.email = await verifyPasswordResetCode(auth, a.code);
+      a.state = 'form';
+    } else {
+      a.state = 'error';
+    }
+  } catch (err) {
+    console.error('email action', err);
+    a.state = 'error';
+  }
+  render();
+}
+
+function actionView() {
+  const a = S.action;
+  let inner;
+  if (a.state === 'working') {
+    inner = '<div class="spinner" style="margin:20px auto"></div>';
+  } else if (a.state === 'error') {
+    inner = `<h2>This link has expired</h2>
+      <p class="muted">It may have already been used. ${a.mode === 'resetPassword' ? 'Request a new password reset from the log in screen.' : 'You can request a new confirmation link from your profile.'}</p>
+      <button class="btn primary block" onclick="finishAction()">Continue to WellStored</button>`;
+  } else if (a.state === 'verified') {
+    inner = `<h2>Email confirmed</h2>
+      <p class="muted">Thanks! You're all set to accept invites to shared locations.</p>
+      <button class="btn primary block" onclick="finishAction(this)">Continue</button>`;
+  } else if (a.state === 'form') {
+    inner = `<h2>Choose a new password</h2>
+      <p class="muted small">For <b>${esc(a.email)}</b></p>
+      ${a.error ? `<div class="error">${esc(a.error)}</div>` : ''}
+      <form onsubmit="submitNewPassword(event)">
+        <div class="field"><label for="np-pass">New password</label><input id="np-pass" name="password" type="password" autocomplete="new-password" minlength="6" required></div>
+        <button class="btn primary block" type="submit">Save password and log in</button>
+      </form>`;
+  }
+  return `
+  <div class="auth-wrap"><div class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-mark">${ICONS.box('#fff', 28)}</span>
+      <div class="brand" style="font-size:26px"><span>Well<b>Stored</b></span></div>
+    </div>
+    <div class="card">${inner}</div>
+  </div></div>`;
+}
+
+window.submitNewPassword = async function (e) {
+  e.preventDefault();
+  const a = S.action;
+  const pw = e.target.password.value;
+  const btn = e.target.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Saving…');
+  try {
+    await confirmPasswordReset(auth, a.code, pw);
+    await signInWithEmailAndPassword(auth, a.email, pw);
+    finishAction();
+    toast('Password updated');
+  } catch (err) {
+    console.error(err);
+    a.error = friendlyAuthError(err);
+    render();
+  }
+};
+
+window.finishAction = async function (btn) {
+  if (btn) setBusy(btn, true, '…');
+  if (auth.currentUser) {
+    try { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); } catch (e) {}
+  }
+  S.action = null;
+  try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+  render();
+  renderSheet();
+  setTimeout(maybeShowInvite, 300);
+};
+
+handleEmailAction();
 
 // ===================== Auth actions =====================
 window.setAuthMode = function (mode) {
@@ -349,6 +474,23 @@ window.handleLogin = async function (e) {
   }
 };
 
+window.signInGoogle = async function (btn) {
+  S.authError = '';
+  const provider = new GoogleAuthProvider();
+  const custom = { prompt: 'select_account' };
+  if (S.inviteInfo && S.inviteInfo.email) custom.login_hint = S.inviteInfo.email;
+  provider.setCustomParameters(custom);
+  setBusy(btn, true, 'Opening Google…');
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    setBusy(btn, false);
+    if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') return;
+    S.authError = friendlyAuthError(err);
+    render();
+  }
+};
+
 window.handleSignup = async function (e) {
   e.preventDefault();
   const f = e.target;
@@ -362,7 +504,7 @@ window.handleSignup = async function (e) {
     const cred = await createUserWithEmailAndPassword(auth, f.email.value.trim(), f.password.value);
     await updateProfile(cred.user, { displayName: name });
     await setDoc(doc(db, 'users', cred.user.uid), { name }, { merge: true });
-    try { await sendEmailVerification(cred.user, { url: window.location.origin + '/' }); } catch (e2) { console.warn('verification email', e2); }
+    try { await callWorker({ action: 'sendVerification' }); } catch (e2) { console.warn('verification email', e2); }
   } catch (err) {
     S.authError = friendlyAuthError(err);
     setBusy(btn, false);
@@ -376,7 +518,7 @@ window.handleReset = async function (e) {
   const btn = f.querySelector('button[type=submit]');
   setBusy(btn, true, 'Sending…');
   try {
-    await sendPasswordResetEmail(auth, f.email.value.trim());
+    await callWorkerPublic({ action: 'sendPasswordReset', email: f.email.value.trim() });
     S.resetSent = true; S.authError = '';
   } catch (err) {
     S.authError = friendlyAuthError(err);
@@ -406,6 +548,7 @@ window.openLocation = function (id) {
 // ===================== Views =====================
 function render() {
   const app = document.getElementById('app');
+  if (S.action) { app.innerHTML = actionView(); return; }
   if (S.booting) { app.innerHTML = '<div class="spinner"></div>'; return; }
   if (!S.user) { app.innerHTML = authView(); return; }
 
@@ -444,6 +587,7 @@ function tabBarView() {
 
 function authView() {
   const m = S.authMode;
+  const prefillEmail = S.inviteInfo ? S.inviteInfo.email : '';
   const err = S.authError ? `<div class="error">${esc(S.authError)}</div>` : '';
   let form;
   if (m === 'reset') {
@@ -454,7 +598,7 @@ function authView() {
          <p class="muted small">We'll email you a link to choose a new one.</p>
          ${err}
          <form onsubmit="handleReset(event)">
-           <div class="field"><label for="r-email">Email</label><input id="r-email" name="email" type="email" autocomplete="email" required></div>
+           <div class="field"><label for="r-email">Email</label><input id="r-email" name="email" type="email" autocomplete="email" value="${esc(prefillEmail)}" required></div>
            <button class="btn primary block" type="submit">Send reset link</button>
          </form>
          <p class="center small" style="margin-top:14px"><button class="link" onclick="setAuthMode('login')">Back to log in</button></p>`;
@@ -464,17 +608,20 @@ function authView() {
         <button class="${m === 'login' ? 'active' : ''}" onclick="setAuthMode('login')">Log in</button>
         <button class="${m === 'signup' ? 'active' : ''}" onclick="setAuthMode('signup')">Create account</button>
       </div>
+      <div id="invite-banner">${inviteBannerHtml()}</div>
       ${err}
+      <button class="btn google block" onclick="signInGoogle(this)">${GOOGLE_G} Continue with Google</button>
+      <div class="divider">or use email</div>
       ${m === 'signup' ? `
         <form onsubmit="handleSignup(event)">
           <div class="field"><label for="s-name">Your name</label><input id="s-name" name="name" type="text" autocomplete="name" required></div>
-          <div class="field"><label for="s-email">Email</label><input id="s-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="s-email">Email</label><input id="s-email" name="email" type="email" autocomplete="email" value="${esc(prefillEmail)}" required></div>
           <div class="field"><label for="s-pass">Password</label><input id="s-pass" name="password" type="password" autocomplete="new-password" minlength="6" required></div>
           <p class="muted small">If someone invited you, use the email address the invite was sent to.</p>
           <button class="btn primary block" type="submit">Create account</button>
         </form>` : `
         <form onsubmit="handleLogin(event)">
-          <div class="field"><label for="l-email">Email</label><input id="l-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="l-email">Email</label><input id="l-email" name="email" type="email" autocomplete="email" value="${esc(prefillEmail)}" required></div>
           <div class="field"><label for="l-pass">Password</label><input id="l-pass" name="password" type="password" autocomplete="current-password" required></div>
           <button class="btn primary block" type="submit">Log in</button>
         </form>
@@ -498,7 +645,6 @@ function onboardingView() {
     <div class="big-icon">${ICONS.warehouse('#3D8F41', 36)}</div>
     <h1>Welcome${S.profile?.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''}!</h1>
     <p class="muted">Start by creating a storage location. That's anywhere you keep things in boxes and bins.</p>
-    <div class="examples"><span>CubeSmart Ypsi</span><span>My Basement</span><span>Mom &amp; Dad's House</span><span>Craft Closet</span></div>
     <button class="btn primary" onclick="openNewLocation()">Create a storage location</button>
     ${S.myInvites.length ? `<p class="small muted" style="margin-top:16px">You have a pending invite. <button class="link" onclick="showInvite('${S.myInvites[0].id}')">View it</button></p>` : ''}
   </div>`;
@@ -830,16 +976,20 @@ window.confirmRemoveMember = function (locId, uid) {
 };
 
 // ----- Inviting -----
-async function callWorker(payload) {
-  const idToken = await auth.currentUser.getIdToken();
+async function callWorkerPublic(payload) {
   const r = await fetch(WORKER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...payload, idToken })
+    body: JSON.stringify(payload)
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.ok) throw new Error(j.error || 'Request failed');
   return j;
+}
+
+async function callWorker(payload) {
+  const idToken = await auth.currentUser.getIdToken();
+  return callWorkerPublic({ ...payload, idToken });
 }
 
 window.sendInvite = async function (e) {
@@ -903,7 +1053,7 @@ window.revokeInvite = async function (id) {
 
 // ----- Receiving invites -----
 function maybeShowInvite() {
-  if (!S.user || S.sheet) return;
+  if (!S.user || S.sheet || S.action) return;
   const next = S.myInvites.find(i => !S.dismissedInvites.has(i.id));
   if (next) openSheet({ type: 'invite', id: next.id });
 }
@@ -939,11 +1089,11 @@ function inviteSheet() {
 window.resendVerification = async function (btn) {
   setBusy(btn, true, 'Sending…');
   try {
-    await sendEmailVerification(auth.currentUser, { url: window.location.origin + '/' });
-    toast('Confirmation link sent to ' + S.user.email);
+    const j = await callWorker({ action: 'sendVerification' });
+    toast(j.alreadyVerified ? 'Your email is already confirmed.' : 'Confirmation link sent to ' + S.user.email);
   } catch (err) {
     console.error(err);
-    toast(err?.code?.includes('too-many-requests') ? 'Link already sent. Check your inbox (and spam).' : 'Could not send the link.');
+    toast('Could not send the link. Please try again in a minute.');
   }
   setBusy(btn, false);
 };
