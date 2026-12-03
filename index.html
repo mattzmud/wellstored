@@ -153,6 +153,7 @@
   /* Stickers */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { font-family: 'Nunito'; font-weight: 800; font-size: 15px; border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 8px 12px; color: var(--text); }
+  .chip-sub { display: block; font-family: 'Nunito Sans'; font-weight: 600; font-size: 11px; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip.on { background: var(--green-soft); border-color: var(--green); color: var(--green-dark); }
   .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .group-head h3 { margin: 0; flex: 1; }
@@ -936,6 +937,7 @@ function sheetBody() {
   if (t === 'photo') return photoSheet();
   if (t === 'checkout') return checkoutSheet();
   if (t === 'checkin') return checkinSheet();
+  if (t === 'markPrinted') return markPrintedSheet();
   return '';
 }
 
@@ -1551,16 +1553,56 @@ async function reserveIds(prefix, qty) {
   return [...out].sort();
 }
 
+// Containers, shelves and sections that were created in the app and still need a sticker
+function needsStickerGroups() {
+  return S.locations.map(loc => {
+    const d = G.data[loc.id];
+    if (!d) return null;
+    const list = d.containers.filter(c => c.needsSticker).map(c => ({ id: c.id, label: c.nickname || '', kind: 'container' }))
+      .concat(d.places.filter(p => p.needsSticker).map(p => ({ id: p.id, label: p.name || '', kind: 'place' })));
+    return list.length ? { loc, list: list.sort((a, b) => a.id.localeCompare(b.id)) } : null;
+  }).filter(Boolean).sort((a, b) => a.loc.name.localeCompare(b.loc.name));
+}
+const needsStickerIds = () => new Set(needsStickerGroups().flatMap(g => g.list.map(x => x.id)));
+
 function stickersView() {
   const sel = S.selectedStickers.size;
   const head = `
   <div class="page-head">
-    <div class="grow"><h1>Stickers</h1><p class="muted" style="margin:0">Unused stickers work in any location. They leave this list once they're scanned and set up.</p></div>
+    <div class="grow"><h1>Stickers</h1></div>
     <button class="btn primary sm" onclick="openCreateStickers()">+ Create</button>
   </div>`;
   if (!S.stickersLoaded) return head + '<div class="spinner" style="margin-top:10vh"></div>';
+  const groupsNP = needsStickerGroups();
+  const npIds = new Set(groupsNP.flatMap(g => g.list.map(x => x.id)));
+  const selNP = [...S.selectedStickers].filter(id => npIds.has(id));
+  const selUnused = [...S.selectedStickers].filter(id => !npIds.has(id));
+  const bar = (sel ? `
+  <div class="card action-bar" style="position:sticky;top:64px;z-index:5">
+    <span class="count">${sel} selected</span>
+    <button class="btn text sm" onclick="clearStickerSelection()">Clear</button>
+    ${selUnused.length ? `<button class="btn danger-ghost sm" onclick="confirmDeleteStickers()">Delete${selNP.length ? ' ' + selUnused.length + ' unused' : ''}</button>` : ''}
+    ${selNP.length ? `<button class="btn ghost sm" onclick="askMarkPrinted(${JSON.stringify(selNP).replace(/"/g, "'")})">Mark ${selNP.length} printed</button>` : ''}
+    <button class="btn primary sm" onclick="printSelected()">Print ${sel}</button>
+  </div>` : '');
+  const npHtml = groupsNP.length ? `
+  <div class="section-label" style="margin-top:0">No sticker printed</div>
+  <p class="muted small" style="margin-top:-4px">Set up in the app but not printed yet. They stay here until their sticker is scanned or you mark them printed.</p>
+  ${groupsNP.map(g => {
+    const allOn = g.list.every(x => S.selectedStickers.has(x.id));
+    return `
+    <div class="card" style="margin-bottom:12px">
+      <div class="group-head">
+        <h3>${esc(g.loc.name)} <span class="muted" style="font-weight:700">· ${g.list.length}</span></h3>
+        <button class="link small" onclick="selectNeedsGroup('${g.loc.id}', ${allOn ? 'false' : 'true'})">${allOn ? 'Clear all' : 'Select all'}</button>
+      </div>
+      <div class="chips">${g.list.map(x => `<button class="chip ${S.selectedStickers.has(x.id) ? 'on' : ''}" onclick="toggleSticker('${x.id}')">${esc(x.id)}${x.label ? `<span class="chip-sub">${esc(x.label)}</span>` : ''}</button>`).join('')}</div>
+    </div>`;
+  }).join('')}` : '';
+  const unusedLabel = `<div class="section-label"${groupsNP.length ? '' : ' style="margin-top:0"'}>Unused stickers</div>
+  <p class="muted small" style="margin-top:-4px">Printed ahead of time. They work in any location and leave this list once they're scanned and set up.</p>`;
   if (!S.stickers.length) {
-    return head + `
+    return head + bar + npHtml + unusedLabel + `
     <div class="card empty">
       <div class="big-icon">${ICONS.qr('#3D8F41', 36)}</div>
       <h2>No unused stickers</h2>
@@ -1568,13 +1610,6 @@ function stickersView() {
       <button class="btn primary" onclick="openCreateStickers()">Create stickers</button>
     </div>`;
   }
-  const bar = `
-  <div class="card action-bar">
-    <span class="count">${sel ? sel + ' selected' : 'Tap stickers to select them'}</span>
-    ${sel ? `<button class="btn text sm" onclick="clearStickerSelection()">Clear</button>
-    <button class="btn danger-ghost sm" onclick="confirmDeleteStickers()">Delete</button>
-    <button class="btn primary sm" onclick="printSelected()">Print ${sel}</button>` : ''}
-  </div>`;
   const groups = Object.keys(STICKER_TYPES).map(type => {
     const list = S.stickers.filter(s => s.type === type);
     if (!list.length) return '';
@@ -1588,8 +1623,14 @@ function stickersView() {
       <div class="chips">${list.map(s => `<button class="chip ${S.selectedStickers.has(s.id) ? 'on' : ''}" onclick="toggleSticker('${s.id}')">${esc(s.id)}</button>`).join('')}</div>
     </div>`;
   }).join('');
-  return head + bar + groups;
+  return head + bar + npHtml + unusedLabel + groups;
 }
+
+window.selectNeedsGroup = function (locId, on) {
+  const g = needsStickerGroups().find(x => x.loc.id === locId);
+  if (g) g.list.forEach(x => { if (on) S.selectedStickers.add(x.id); else S.selectedStickers.delete(x.id); });
+  render();
+};
 
 window.toggleSticker = function (id) {
   if (S.selectedStickers.has(id)) S.selectedStickers.delete(id); else S.selectedStickers.add(id);
@@ -1600,10 +1641,11 @@ window.selectStickerGroup = function (type, on) {
   render();
 };
 window.clearStickerSelection = function () { S.selectedStickers.clear(); render(); };
-window.printSelected = function () { openPrint([...S.selectedStickers]); };
+window.printSelected = function () { openPrint([...S.selectedStickers], { view: 'stickers' }); };
 
 window.confirmDeleteStickers = function () {
-  const ids = [...S.selectedStickers];
+  const np = needsStickerIds();
+  const ids = [...S.selectedStickers].filter(id => !np.has(id));
   askConfirm({
     title: 'Delete ' + ids.length + ' sticker' + (ids.length === 1 ? '' : 's') + '?',
     message: 'Use this for stickers you threw away or never printed. If any of them are already stuck on something, they won\'t work anymore.',
@@ -1615,7 +1657,7 @@ window.confirmDeleteStickers = function () {
         ids.slice(i, i + 400).forEach(id => batch.delete(doc(db, 'stickers', id)));
         await batch.commit();
       }
-      S.selectedStickers.clear();
+      ids.forEach(id => S.selectedStickers.delete(id));
       toast('Deleted');
       render();
     }
@@ -1715,7 +1757,8 @@ function getNudge(fmtKey) {
   } catch (e) { return { x: 0, y: 0 }; }
 }
 
-window.openPrint = function (ids) {
+window.openPrint = function (ids, returnTo) {
+  S.print.returnTo = returnTo || { view: 'stickers' };
   S.print.ids = ids.slice().sort();
   S.print.skip = 0;
   if (!FORMATS[S.print.format]) S.print.format = 'dymo4x6';
@@ -1733,7 +1776,7 @@ function printView() {
   const per = fmt.grid ? fmt.grid.cols * fmt.grid.rows : 1;
   return `
   <div id="print-view">
-    <button class="back" onclick="goStickers()">‹ Stickers</button>
+    <button class="back" onclick="printBack()">‹ Back</button>
     <div class="page-head">
       <div class="grow"><h1>Print stickers</h1><p class="muted" style="margin:0">${n} sticker${n === 1 ? '' : 's'}: ${esc(S.print.ids.slice(0, 6).join(', '))}${n > 6 ? '…' : ''}</p></div>
       <div class="btn-row">
@@ -1866,7 +1909,67 @@ function renderPrintPreview() {
 }
 
 // Print must be called directly inside the click, or Safari/Chrome may silently ignore it.
+window.printBack = function () {
+  const r = S.print.returnTo || { view: 'stickers' };
+  if (r.view === 'container') openContainer(r.id);
+  else if (r.view === 'place') openPlace(r.id);
+  else goStickers();
+};
+
+// After printing, offer to take printed items off the "No sticker printed" list
+let markPromptIds = null;
+function queueMarkPrompt() {
+  const np = needsStickerIds();
+  const ids = S.print.ids.filter(id => np.has(id) && canMarkPrinted(id));
+  markPromptIds = ids.length ? ids : null;
+}
+function canMarkPrinted(id) {
+  const x = allOf('containers').find(c => c.id === id) || allOf('places').find(p => p.id === id);
+  return !!x && canEdit(locById(x.locationId));
+}
+function showMarkPrompt() {
+  if (!markPromptIds) return;
+  const ids = markPromptIds;
+  markPromptIds = null;
+  setTimeout(() => askMarkPrinted(ids, true), 300);
+}
+
+window.askMarkPrinted = function (ids, afterPrint) {
+  ids = ids.filter(canMarkPrinted);
+  if (!ids.length) { toast('Only owners and editors can mark stickers printed.'); return; }
+  openSheet({ type: 'markPrinted', ids, afterPrint: !!afterPrint });
+};
+function markPrintedSheet() {
+  const sh = S.sheet;
+  const n = sh.ids.length;
+  return `
+  ${sheetHead(sh.afterPrint ? 'Did they print OK?' : 'Mark as printed?')}
+  <p>${sh.afterPrint
+    ? `${n === 1 ? 'This sticker was' : 'These ' + n + ' stickers were'} on the <b>No sticker printed</b> list. If ${n === 1 ? 'it' : 'they'} came out fine, mark ${n === 1 ? 'it' : 'them'} as printed to take ${n === 1 ? 'it' : 'them'} off the list.`
+    : `This takes ${n === 1 ? 'it' : 'them'} off the <b>No sticker printed</b> list. You can still reprint from each one's page anytime.`}</p>
+  <p class="muted small">${esc(sh.ids.slice(0, 12).join(', '))}${n > 12 ? '…' : ''}</p>
+  <div class="btn-row" style="justify-content:flex-end">
+    <button class="btn ghost" onclick="closeSheet()">${sh.afterPrint ? 'Not yet' : 'Cancel'}</button>
+    <button class="btn primary" onclick="confirmMarkPrinted(this)">Mark ${n === 1 ? 'as' : 'all ' + n} printed</button>
+  </div>`;
+}
+window.confirmMarkPrinted = async function (btn) {
+  const ids = S.sheet.ids;
+  setBusy(btn, true, 'Saving…');
+  try { await markPrinted(ids); ids.forEach(id => S.selectedStickers.delete(id)); closeSheet(); toast('Marked as printed'); render(); }
+  catch (err) { console.error('mark printed', err); toast('Could not save. Please try again.'); setBusy(btn, false); }
+};
+async function markPrinted(ids) {
+  const batch = writeBatch(db);
+  ids.forEach(id => {
+    const isC = allOf('containers').some(c => c.id === id);
+    batch.update(doc(db, isC ? 'containers' : 'places', id), { needsSticker: deleteField() });
+  });
+  await batch.commit();
+}
+
 window.doPrint = function () {
+  queueMarkPrompt();
   try {
     const fmt = FORMATS[S.print.format];
     document.getElementById('page-style').textContent = `@page { size: ${fmt.page.w}in ${fmt.page.h}in; margin: 0; }`;
@@ -1887,6 +1990,8 @@ window.downloadPdf = function (btn) {
     try {
       const pdf = makePdf(S.print.format);
       pdf.save('wellstored-stickers-' + S.print.format + '.pdf');
+      queueMarkPrompt();
+      showMarkPrompt();
     } catch (err) {
       console.error('pdf', err);
       toast('Could not build the PDF.');
@@ -1984,6 +2089,7 @@ function pdfLabel(pdf, id, x, y, w, h, layout, cut) {
 }
 window.addEventListener('afterprint', () => {
   document.getElementById('print-root').innerHTML = '';
+  showMarkPrompt();
 });
 
 // ===================== Containers, shelves & sections, loose items, scanning =====================
@@ -2053,7 +2159,7 @@ function onGlobalData(locId, col) {
   deriveLoc();
   if (S.edit) { if (col === 'places' && locId === S.currentLocId) refreshPlaceSelect(); return; }
   if (S.view === 'search') { updateSearchResults(); return; }
-  if (S.view === 'home' || (S.view === 'location' && locId === S.currentLocId) || (ENTITY_VIEWS.includes(S.view) && S.view !== 'container')) render();
+  if (S.view === 'home' || S.view === 'stickers' || (S.view === 'location' && locId === S.currentLocId) || (ENTITY_VIEWS.includes(S.view) && S.view !== 'container')) render();
 }
 
 // Points the S.loc* arrays at the location you're working in
@@ -2270,7 +2376,7 @@ function containerCardHtml(c, opts = {}) {
   const ph = (c.photos || [])[0];
   const where = opts.showPlace && c.placeId ? placeLabel(c.placeId) : '';
   const outItems = (c.items || []).filter(i => i.checkout).length;
-  const badges = (c.checkout ? '<span class="badge pending">Checked out</span> ' : '') + (outItems ? `<span class="badge pending">${outItems} item${outItems === 1 ? '' : 's'} out</span> ` : '');
+  const badges = (c.needsSticker ? '<span class="badge viewer">No sticker</span> ' : '') + (c.checkout ? '<span class="badge pending">Checked out</span> ' : '') + (outItems ? `<span class="badge pending">${outItems} item${outItems === 1 ? '' : 's'} out</span> ` : '');
   return `
     <button class="card ctr-card" onclick="openContainer('${c.id}')">
       <span class="ctr-thumb">${ph ? `<img src="${esc(ph.url)}" alt="" loading="lazy">` : ICONS.box('#3D8F41', 26)}</span>
@@ -2319,6 +2425,7 @@ function placeCardHtml(p) {
       <span style="min-width:0;flex:1">
         <div class="name">${esc(placeName(p))}</div>
         <div class="meta"><span class="id-pill" style="background:#6B7280">${esc(p.id)}</span> &nbsp;${bits.join(' · ')}</div>
+        ${p.needsSticker ? '<div style="margin-top:4px"><span class="badge viewer">No sticker</span></div>' : ''}
       </span>
     </button>`;
 }
@@ -2338,9 +2445,10 @@ function locContainersHtml(loc) {
   if (!S.locContainersLoaded || !S.locPlacesLoaded || !S.locThingsLoaded) return actions + '<div class="spinner" style="margin-top:8vh"></div>';
 
   if (tab === 'places') {
+    const newPl = editable ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn ghost" style="flex:1" onclick="startNew('section')">+ New section</button><button class="btn ghost" style="flex:1" onclick="startNew('shelf')">+ New shelf</button></div>` : '';
     if (!S.locPlaces.length) {
-      return actions + `<div class="card empty"><div class="big-icon">${ICONS.shelf('#3D8F41', 36)}</div><h2>No shelves or sections yet</h2>
-        <p class="muted" style="margin:0">${editable ? 'Print shelf or section stickers, stick them up, then scan them to set them up.' : 'Nothing has been set up here yet.'}</p></div>`;
+      return actions + newPl + `<div class="card empty"><div class="big-icon">${ICONS.shelf('#3D8F41', 36)}</div><h2>No shelves or sections yet</h2>
+        <p class="muted" style="margin:0">${editable ? 'Add them here, or print shelf and section stickers and scan them to set them up.' : 'Nothing has been set up here yet.'}</p></div>`;
     }
     let html = '';
     sections().forEach(sec => {
@@ -2350,7 +2458,7 @@ function locContainersHtml(loc) {
     });
     const loose = shelvesIn(null);
     if (loose.length) html += `<div class="section-label">${sections().length ? 'Shelves not in a section' : 'Shelves'}</div><div class="ctr-list">${loose.map(placeCardHtml).join('')}</div>`;
-    return actions + html;
+    return actions + newPl + html;
   }
 
   if (tab === 'things') {
@@ -2362,15 +2470,16 @@ function locContainersHtml(loc) {
     return actions + add + `<div class="ctr-list">${S.locThings.map(t => thingCardHtml(t, { showPlace: true })).join('')}</div>`;
   }
 
+  const newCtr = editable ? `<button class="btn ghost block" style="margin-bottom:12px" onclick="startNew('container')">+ New container</button>` : '';
   if (!S.locContainers.length) {
-    return actions + `
+    return actions + newCtr + `
     <div class="card empty">
       <div class="big-icon">${ICONS.box('#3D8F41', 36)}</div>
       <h2>No containers yet</h2>
-      <p class="muted" style="margin:0">${editable ? 'Stick a label on a box, then scan it to add what\'s inside.' : 'Nothing has been added here yet.'}</p>
+      <p class="muted" style="margin:0">${editable ? 'Add one here, or stick a label on a box and scan it.' : 'Nothing has been added here yet.'}</p>
     </div>`;
   }
-  return actions + `<div class="ctr-list">${S.locContainers.map(c => containerCardHtml(c, { showPlace: true })).join('')}</div>`;
+  return actions + newCtr + `<div class="ctr-list">${S.locContainers.map(c => containerCardHtml(c, { showPlace: true })).join('')}</div>`;
 }
 
 // ----- Opening a sticker (QR link, in-app scan or typed ID) -----
@@ -2405,6 +2514,10 @@ window.openSticker = async function (raw) {
   if (st.status === 'claimed') {
     if (!locById(st.locationId)) { showInfo(id, 'This belongs to a location you don\'t have access to. Ask its owner to invite you.'); return; }
     S.currentLocId = st.locationId;
+    const ent = allOf('containers').find(c => c.id === id) || allOf('places').find(p => p.id === id);
+    if (ent && ent.needsSticker && canEdit(locById(st.locationId))) {
+      markPrinted([id]).then(() => toast('Sticker scanned. Taken off the No sticker printed list.')).catch(e => console.warn('clear needsSticker', e));
+    }
     if (st.type === 'container') openContainer(id); else openPlace(id);
     return;
   }
@@ -2428,6 +2541,38 @@ function defaultEditLocation() {
 
 function baseEdit(kind, id, isNew, locationId) {
   return { kind, id, isNew, locationId, placeId: '', sectionId: '', nickname: '', name: '', notes: '', items: [], tags: [], photos: [], pending: [], removed: [], tagDraft: '' };
+}
+
+// Create a container / shelf / section in the app; its ID is assigned on save and it waits for a sticker
+window.startNew = function (kind) {
+  const locId = S.currentLocId && canEdit(locById(S.currentLocId)) ? S.currentLocId : defaultEditLocation();
+  if (!locId) { toast('You need edit access to a location first.'); return; }
+  S.currentLocId = locId;
+  if (kind === 'container') {
+    S.view = 'container'; S.containerId = null; S.container = null;
+    S.edit = Object.assign(baseEdit('container', null, true, locId), { items: [newItem()], noSticker: true });
+  } else {
+    S.view = 'place'; S.placeId = null;
+    S.edit = Object.assign(baseEdit('place', null, true, locId), { placeKind: kind, noSticker: true });
+  }
+  freshRender();
+};
+
+async function ensureNewId(e) {
+  if (e.id) return;
+  const prefix = e.kind === 'container' ? 'C' : (e.placeKind === 'section' ? 'SE' : 'SH');
+  e.id = (await reserveIds(prefix, 1))[0];
+}
+function writeSticker(batch, e) {
+  if (e.noSticker) {
+    batch.set(doc(db, 'stickers', e.id), {
+      type: e.kind === 'container' ? 'container' : e.placeKind, status: 'claimed',
+      createdByUid: S.user.uid, createdByName: myName(), createdAt: serverTimestamp(), batchId: null,
+      locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp()
+    });
+  } else {
+    batch.update(doc(db, 'stickers', e.id), { status: 'claimed', locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp() });
+  }
 }
 
 function startSetup(id) {
@@ -2493,6 +2638,13 @@ function entityView() {
   return thingView();
 }
 
+function noStickerNote(id, editable) {
+  return `<div class="notice" style="margin:0 0 12px;display:flex;align-items:center;gap:10px">
+    <span style="flex:1">No sticker printed yet.</span>
+    ${editable ? `<button class="link small" onclick="askMarkPrinted(['${id}'])">Mark as printed</button>` : ''}
+  </div>`;
+}
+
 function photosCardHtml(photos, owner) {
   if (!photos.length) return '';
   return `
@@ -2527,8 +2679,12 @@ function containerView() {
       ${where ? `<button class="link small" onclick="openPlace('${c.placeId}')">${ICONS.shelf('#7C3AED', 14)} ${esc(where)}</button>` : ''}
       ${tagsHtml(c.tags)}
     </div>
-    ${editable ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+    <div class="btn-col" style="margin-top:0;align-items:flex-end">
+      ${editable ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+      <button class="btn ghost sm" onclick="openPrint(['${c.id}'], { view: 'container', id: '${c.id}' })">${c.needsSticker ? 'Print sticker' : 'Reprint sticker'}</button>
+    </div>
   </div>
+  ${c.needsSticker ? noStickerNote(c.id, editable) : ''}
   ${checkoutBlockHtml('container', c, editable)}
   <div class="card" style="margin-bottom:12px">
     <h3>What's inside</h3>
@@ -2585,8 +2741,12 @@ function placeView() {
       <h1>${esc(placeName(p))}</h1>
       ${parent ? `<button class="link small" onclick="openPlace('${parent.id}')">In ${esc(placeName(parent))}</button>` : ''}
     </div>
-    ${editable ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+    <div class="btn-col" style="margin-top:0;align-items:flex-end">
+      ${editable ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+      <button class="btn ghost sm" onclick="openPrint(['${p.id}'], { view: 'place', id: '${p.id}' })">${p.needsSticker ? 'Print sticker' : 'Reprint sticker'}</button>
+    </div>
   </div>
+  ${p.needsSticker ? noStickerNote(p.id, editable) : ''}
   ${editable ? `<button class="btn primary block" style="margin-bottom:14px" onclick="openPlacementScanner('${p.id}')">${ICONS.scan('#fff', 18)} Place containers here</button>` : ''}
   ${body}`;
 }
@@ -2741,8 +2901,8 @@ function editFormHtml() {
   <button class="back" onclick="cancelEdit()">‹ Cancel</button>
   <div class="page-head">
     <div class="grow">
-      <div style="margin-bottom:6px"><span class="id-pill" style="font-size:15px;background:${pillColor}">${esc(e.id)}</span></div>
-      <h1>${esc(title)}</h1>
+      <div style="margin-bottom:6px">${e.id ? `<span class="id-pill" style="font-size:15px;background:${pillColor}">${esc(e.id)}</span>` : `<span class="muted small">ID is assigned when you save. Print its sticker any time after.</span>`}</div>
+      <h1>${esc(e.noSticker ? 'New ' + placeWord : title)}</h1>
     </div>
   </div>
   ${main}
@@ -2904,9 +3064,10 @@ window.saveEntity = async function (btn) {
       const data = { name: (e.name || '').trim(), ...who };
       if (e.placeKind === 'shelf') data.sectionId = e.sectionId || null;
       if (e.isNew) {
+        await ensureNewId(e);
         const batch = writeBatch(db);
-        batch.set(doc(db, 'places', e.id), { locationId: e.locationId, kind: e.placeKind, sectionId: null, ...data, ...created });
-        batch.update(doc(db, 'stickers', e.id), { status: 'claimed', locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp() });
+        batch.set(doc(db, 'places', e.id), { locationId: e.locationId, kind: e.placeKind, sectionId: null, ...data, ...created, ...(e.noSticker ? { needsSticker: true } : {}) });
+        writeSticker(batch, e);
         await batch.commit();
       } else {
         await updateDoc(doc(db, 'places', e.id), data);
@@ -2921,11 +3082,10 @@ window.saveEntity = async function (btn) {
     const fields = { ...base, tags: e.tags, placeId: e.placeId || null };
 
     if (e.isNew) {
+      if (e.kind === 'container') await ensureNewId(e);
       const batch = writeBatch(db);
-      batch.set(doc(db, col, e.id), { locationId: e.locationId, ...fields, photos: [], ...created, ...who });
-      if (e.kind === 'container') {
-        batch.update(doc(db, 'stickers', e.id), { status: 'claimed', locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp() });
-      }
+      batch.set(doc(db, col, e.id), { locationId: e.locationId, ...fields, photos: [], ...created, ...who, ...(e.noSticker ? { needsSticker: true } : {}) });
+      if (e.kind === 'container') writeSticker(batch, e);
       await batch.commit();
     }
 
