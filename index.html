@@ -2284,7 +2284,7 @@ window.setLocTab = function (tab) { S.locTab = tab; render(); };
 function locContainersHtml(loc) {
   const editable = canEdit(loc);
   const tab = S.locTab || 'containers';
-  const tabs = [['containers', 'Containers', S.locContainers.length], ['places', 'Shelves', S.locPlaces.length], ['things', 'Loose items', S.locThings.length]];
+  const tabs = [['containers', 'Containers', S.locContainers.length], ['places', 'Sections & Shelves', S.locPlaces.length], ['things', 'Loose items', S.locThings.length]];
   const actions = `
   <div class="btn-row" style="margin-bottom:12px">
     <button class="btn primary" onclick="openScanner()">${ICONS.scan('#fff', 18)} Scan a sticker</button>
