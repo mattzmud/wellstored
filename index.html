@@ -203,6 +203,11 @@
   .scan-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .scan-frame { position: absolute; inset: 18%; border: 3px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); }
   .photo-full { width: 100%; border-radius: 12px; display: block; }
+  .detail-row { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }
+  .detail-row:first-child { border-top: 0; padding-top: 0; }
+  .detail-row:last-child { padding-bottom: 0; }
+  .detail-row > .muted { width: 92px; flex-shrink: 0; }
+  .detail-row a { color: var(--purple); font-weight: 600; }
   .out-card { display: flex; align-items: center; gap: 12px; background: var(--amber-soft); border-color: #F3DFA6; }
   .hist-row { padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
   .hist-row:first-child { border-top: 0; padding-top: 0; }
@@ -310,6 +315,7 @@ const S = {
   locThingsLoaded: false,
   locTab: 'containers',
   history: { list: [], loaded: false },
+  showAccessCode: false,
   search: { q: '', loc: 'all' },
   placeId: null,
   thingId: null,
@@ -867,6 +873,7 @@ function locationView() {
     ${canEdit(loc) ? '<span class="link small">Invite</span>' : ''}
   </div>
 
+  ${locDetailsHtml(loc)}
   ${locContainersHtml(loc)}`;
 }
 
@@ -1031,10 +1038,17 @@ function locSettingsSheet() {
   ${sheetHead('People &amp; settings')}
 
   ${editable ? `
-  <div class="section-label" style="margin-top:0">Location name</div>
-  <form class="inline-form" onsubmit="renameLocation(event)">
-    <input name="name" type="text" maxlength="80" value="${esc(loc.name)}" required>
-    <button class="btn ghost" type="submit">Save</button>
+  <div class="section-label" style="margin-top:0">Location details</div>
+  <form onsubmit="saveLocationDetails(event)">
+    <div class="field"><label for="ld-name">Name</label><input id="ld-name" name="name" type="text" maxlength="80" value="${esc(loc.name)}" required></div>
+    <div class="field"><label for="ld-address">Address</label><input id="ld-address" name="address" type="text" maxlength="200" placeholder="e.g. 2100 Washtenaw Ave, Ypsilanti, MI" value="${esc(loc.address || '')}" autocomplete="off"></div>
+    <div class="two-col field">
+      <div><label for="ld-unit">Unit number</label><input id="ld-unit" name="unit" type="text" maxlength="40" placeholder="e.g. B214" value="${esc(loc.unit || '')}" autocomplete="off"></div>
+      <div><label for="ld-code">Access code</label><input id="ld-code" name="accessCode" type="text" maxlength="40" placeholder="Gate or door code" value="${esc(loc.accessCode || '')}" autocomplete="off"></div>
+    </div>
+    <div class="field"><label for="ld-notes">Notes</label><textarea id="ld-notes" name="notes" rows="3" maxlength="2000" placeholder="Office hours, where to park, lock combo location…">${esc(loc.notes || '')}</textarea></div>
+    <p class="muted small" style="margin-top:-6px">Everyone who shares this location can see these, including viewers.</p>
+    <button class="btn primary block" type="submit">Save details</button>
   </form>` : `<p><b>${esc(loc.name)}</b></p>`}
 
   <div class="section-label">People</div>
@@ -1105,16 +1119,46 @@ function pendingInvitesHtml(loc) {
   return `<div class="section-label">Pending invites</div>${rows}`;
 }
 
-window.renameLocation = async function (e) {
+window.saveLocationDetails = async function (e) {
   e.preventDefault();
   const loc = locById(S.sheet.locId);
-  const name = e.target.name.value.trim();
-  if (!loc || !name || name === loc.name) return;
+  const f = e.target;
+  const name = f.name.value.trim();
+  if (!loc || !name) return;
+  const data = {
+    name,
+    address: f.address.value.trim(),
+    unit: f.unit.value.trim(),
+    accessCode: f.accessCode.value.trim(),
+    notes: f.notes.value.trim(),
+    updatedAt: serverTimestamp()
+  };
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Saving…');
   try {
-    await updateDoc(doc(db, 'locations', loc.id), { name, updatedAt: serverTimestamp() });
-    toast('Name saved');
-  } catch (err) { console.error(err); toast('Could not rename.'); }
+    await updateDoc(doc(db, 'locations', loc.id), data);
+    toast('Details saved');
+  } catch (err) { console.error(err); toast('Could not save details.'); }
+  setBusy(btn, false);
 };
+
+window.toggleAccessCode = function () { S.showAccessCode = !S.showAccessCode; render(); };
+
+function locDetailsHtml(loc) {
+  const has = loc.address || loc.unit || loc.accessCode || loc.notes;
+  if (!has) {
+    return canEdit(loc)
+      ? `<button class="btn text sm" style="margin:-4px 0 10px;padding-left:0" onclick="openLocSettings('${loc.id}')">+ Add address, unit number and access code</button>`
+      : '';
+  }
+  const mapUrl = loc.address ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(loc.address) : '';
+  const rows = [];
+  if (loc.address) rows.push(`<div class="detail-row"><span class="muted small">Address</span><a href="${esc(mapUrl)}" target="_blank" rel="noopener">${esc(loc.address)}</a></div>`);
+  if (loc.unit) rows.push(`<div class="detail-row"><span class="muted small">Unit</span><b>${esc(loc.unit)}</b></div>`);
+  if (loc.accessCode) rows.push(`<div class="detail-row"><span class="muted small">Access code</span><span><b style="font-family:Nunito;letter-spacing:.06em">${S.showAccessCode ? esc(loc.accessCode) : '••••••'}</b> <button class="link small" onclick="toggleAccessCode()">${S.showAccessCode ? 'Hide' : 'Show'}</button></span></div>`);
+  if (loc.notes) rows.push(`<div class="detail-row notes"><span class="muted small">Notes</span><span style="white-space:pre-wrap">${esc(loc.notes)}</span></div>`);
+  return `<div class="card" style="margin-bottom:12px">${rows.join('')}</div>`;
+}
 
 window.changeRole = async function (locId, uid, role) {
   try {
