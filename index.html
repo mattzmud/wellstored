@@ -203,6 +203,14 @@
   .scan-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .scan-frame { position: absolute; inset: 18%; border: 3px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); }
   .photo-full { width: 100%; border-radius: 12px; display: block; }
+  .out-card { display: flex; align-items: center; gap: 12px; background: var(--amber-soft); border-color: #F3DFA6; }
+  .hist-row { padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+  .hist-row:first-child { border-top: 0; padding-top: 0; }
+  .out-row { width: 100%; background: none; border: 0; border-top: 1px solid var(--border); text-align: left; cursor: pointer; padding: 10px 0; font: inherit; color: inherit; }
+  .out-row:first-of-type { border-top: 0; }
+  input[type=search] { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-input); background: #fff; font: inherit; font-size: 17px; color: var(--text); }
+  input[type=search]:focus { outline: 2px solid rgba(76,175,80,.35); border-color: var(--green); }
+  .tabbar .tab { font-size: 11px; }
   .ctr-list.nested { margin: 10px 0 0 22px; padding-left: 12px; border-left: 2px solid var(--border); }
   .item-list.compact li { padding: 4px 0; font-size: 14px; border-top: 0; }
   .ctr-card .item-list.compact { margin-top: 4px; }
@@ -259,7 +267,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, getDocs, deleteDoc, collection, query, where,
-  onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, deleteField
+  onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, deleteField, orderBy, limit
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getStorage, ref as sRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js';
 
@@ -301,6 +309,8 @@ const S = {
   locThings: [],
   locThingsLoaded: false,
   locTab: 'containers',
+  history: { list: [], loaded: false },
+  search: { q: '', loc: 'all' },
   placeId: null,
   thingId: null,
   containerId: null,
@@ -379,6 +389,7 @@ const ICONS = {
   warehouse: (c = '#3D8F41', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>`,
   qr: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4M20 17v3"/></svg>`,
   scan: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>`,
+  search: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
   shelf: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 3v18M20 3v18M4 9h16M4 15h16"/></svg>`,
   tagIcon: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>`,
   camera: (c = 'currentColor', s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>`,
@@ -413,6 +424,7 @@ function startListeners() {
     S.locations = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     S.locationsLoaded = true;
+    syncGlobal();
     if (S.currentLocId && !locById(S.currentLocId) && S.currentLocId !== S.justJoinedId) {
       S.currentLocId = null;
       S.view = 'home';
@@ -683,6 +695,7 @@ function render() {
   if (S.view === 'print' && document.getElementById('print-view')) { refreshSheetLive(); return; }
   // Same for the container edit form: its inputs are bound to S.edit and redrawn only on purpose.
   if (['container', 'place', 'thing'].includes(S.view) && S.edit && document.getElementById('entity-edit')) { refreshSheetLive(); return; }
+  if (S.view === 'search' && document.getElementById('search-view')) { updateSearchResults(); refreshSheetLive(); return; }
   syncDataListeners();
 
   let body;
@@ -691,6 +704,7 @@ function render() {
   else if (S.view === 'stickers') body = stickersView();
   else if (S.view === 'print') body = printView();
   else if (['container', 'place', 'thing'].includes(S.view)) body = entityView();
+  else if (S.view === 'search') body = searchView();
   else if (S.view === 'location' && currentLoc()) body = locationView();
   else if (S.view === 'location' && S.justJoinedId) body = '<div class="spinner" style="margin-top:20vh"></div>';
   else if (S.locations.length === 0) body = onboardingView();
@@ -704,6 +718,7 @@ function render() {
 function navState() {
   if (S.view === 'profile') return 'profile';
   if (['container', 'place', 'thing'].includes(S.view)) return 'home';
+  if (S.view === 'search') return 'search';
   if (S.view === 'stickers' || S.view === 'print') return 'stickers';
   return 'home';
 }
@@ -715,6 +730,7 @@ function headerView() {
     <a class="brand" onclick="goHome()"><span class="brand-mark">${ICONS.box()}</span><span>Well<b>Stored</b></span></a>
     <nav class="header-nav">
       <button class="${nav === 'home' ? 'active' : ''}" onclick="goHome()">Locations</button>
+      <button class="${nav === 'search' ? 'active' : ''}" onclick="goSearch()">Search</button>
       <button onclick="openScanner()">Scan</button>
       <button class="${nav === 'stickers' ? 'active' : ''}" onclick="goStickers()">Stickers</button>
       <button class="${nav === 'profile' ? 'active' : ''}" onclick="goProfile()">Profile</button>
@@ -727,6 +743,7 @@ function tabBarView() {
   return `
   <nav class="tabbar">
     <button class="tab ${nav === 'home' ? 'active' : ''}" onclick="goHome()">${ICONS.warehouse('currentColor')}Locations</button>
+    <button class="tab ${nav === 'search' ? 'active' : ''}" onclick="goSearch()">${ICONS.search()}Search</button>
     <button class="tab" onclick="openScanner()">${ICONS.scan()}Scan</button>
     <button class="tab ${nav === 'stickers' ? 'active' : ''}" onclick="goStickers()">${ICONS.qr()}Stickers</button>
     <button class="tab ${nav === 'profile' ? 'active' : ''}" onclick="goProfile()">${ICONS.user()}Profile</button>
@@ -822,6 +839,7 @@ function homeView() {
     <button class="btn primary sm" onclick="openNewLocation()">+ New</button>
   </div>
   ${inviteBanner}
+  ${checkedOutHtml()}
   <div class="loc-grid">${cards}</div>`;
 }
 
@@ -909,6 +927,8 @@ function sheetBody() {
   if (t === 'info') return infoSheet();
   if (t === 'scanner') return scannerSheet();
   if (t === 'photo') return photoSheet();
+  if (t === 'checkout') return checkoutSheet();
+  if (t === 'checkin') return checkinSheet();
   return '';
 }
 
@@ -1335,6 +1355,9 @@ window.confirmDeleteLocation = function (locId) {
     action: async () => {
       // Remove containers first (their photos, then the docs), releasing their stickers back to unused.
       const ctrSnap = await getDocs(query(collection(db, 'containers'), where('locationId', '==', locId)));
+      const thingSnap0 = await getDocs(query(collection(db, 'things'), where('locationId', '==', locId)));
+      for (const d of ctrSnap.docs) await deleteHistory('containers', d.id);
+      for (const d of thingSnap0.docs) await deleteHistory('things', d.id);
       await Promise.all(ctrSnap.docs.flatMap(d => (d.data().photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {}))));
       for (let i = 0; i < ctrSnap.docs.length; i += 200) {
         const b = writeBatch(db);
@@ -1942,33 +1965,70 @@ function freshRender() {
   window.scrollTo(0, 0);
 }
 
-// ----- Live data for the location you're working in -----
-const locUnsubs = [];
+// ----- Live data: every location you belong to (powers search and "checked out") -----
+const G = { subs: new Map(), data: {} };
 let containerUnsub = null;
 let containerUnsubId = null;
+let historyUnsub = null;
+let historyKey = null;
+
+function syncGlobal() {
+  const want = new Set(S.locations.map(l => l.id));
+  for (const [id, subs] of G.subs) {
+    if (!want.has(id)) { subs.forEach(u => { try { u(); } catch (e) {} }); G.subs.delete(id); delete G.data[id]; }
+  }
+  const byName = field => (a, b) => (a[field] || '~').localeCompare(b[field] || '~') || a.id.localeCompare(b.id);
+  for (const locId of want) {
+    if (G.subs.has(locId)) continue;
+    G.data[locId] = { containers: [], places: [], things: [], loaded: {} };
+    const subs = [];
+    [['containers', 'nickname'], ['places', 'name'], ['things', 'name']].forEach(([col, field]) => {
+      subs.push(onSnapshot(query(collection(db, col), where('locationId', '==', locId)), snap => {
+        const d = G.data[locId];
+        if (!d) return;
+        d[col] = snap.docs.map(x => ({ id: x.id, ...x.data() })).sort(byName(field));
+        d.loaded[col] = true;
+        onGlobalData(locId, col);
+      }, err => {
+        console.error(col + ' listener', err);
+        if (G.data[locId]) { G.data[locId].loaded[col] = true; onGlobalData(locId, col); }
+      }));
+    });
+    G.subs.set(locId, subs);
+  }
+}
+
+function stopGlobal() {
+  for (const subs of G.subs.values()) subs.forEach(u => { try { u(); } catch (e) {} });
+  G.subs.clear();
+  G.data = {};
+}
+const stopLocContainers = stopGlobal;
+
+function onGlobalData(locId, col) {
+  deriveLoc();
+  if (S.edit) { if (col === 'places' && locId === S.currentLocId) refreshPlaceSelect(); return; }
+  if (S.view === 'search') { updateSearchResults(); return; }
+  if (S.view === 'home' || (S.view === 'location' && locId === S.currentLocId) || (ENTITY_VIEWS.includes(S.view) && S.view !== 'container')) render();
+}
+
+// Points the S.loc* arrays at the location you're working in
+function deriveLoc() {
+  const d = G.data[S.currentLocId];
+  S.locContainers = d ? d.containers : [];
+  S.locPlaces = d ? d.places : [];
+  S.locThings = d ? d.things : [];
+  S.locContainersLoaded = !!(d && d.loaded.containers);
+  S.locPlacesLoaded = !!(d && d.loaded.places);
+  S.locThingsLoaded = !!(d && d.loaded.things);
+}
+
+const allOf = col => Object.values(G.data).flatMap(d => d[col]);
+const findThing = id => allOf('things').find(t => t.id === id);
 
 function syncDataListeners() {
   if (!S.user) return;
-  const wantLoc = (S.view === 'location' || ENTITY_VIEWS.includes(S.view)) ? S.currentLocId : null;
-  if (wantLoc !== S.locContainersFor) {
-    stopLocContainers();
-    if (wantLoc && locById(wantLoc)) {
-      S.locContainersFor = wantLoc;
-      const listen = (col, key, sort) => {
-        S[key + 'Loaded'] = false;
-        locUnsubs.push(onSnapshot(query(collection(db, col), where('locationId', '==', wantLoc)), snap => {
-          S[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort(sort);
-          S[key + 'Loaded'] = true;
-          if (S.view === 'location' || (ENTITY_VIEWS.includes(S.view) && !S.edit)) render();
-          if (S.edit && key === 'locPlaces') refreshPlaceSelect();
-        }, err => { console.error(col + ' listener', err); S[key + 'Loaded'] = true; render(); }));
-      };
-      const byName = field => (a, b) => (a[field] || '~').localeCompare(b[field] || '~') || a.id.localeCompare(b.id);
-      listen('containers', 'locContainers', byName('nickname'));
-      listen('places', 'locPlaces', byName('name'));
-      listen('things', 'locThings', byName('name'));
-    }
-  }
+  deriveLoc();
   const wantCtr = (S.view === 'container' && S.containerId && !(S.edit && S.edit.isNew)) ? S.containerId : null;
   if (wantCtr !== containerUnsubId) {
     stopContainerListener();
@@ -1977,7 +2037,7 @@ function syncDataListeners() {
       containerUnsub = onSnapshot(doc(db, 'containers', wantCtr), snap => {
         if (!snap.exists()) { S.container = null; S.containerMissing = true; }
         else { S.container = { id: snap.id, ...snap.data() }; S.containerMissing = false; }
-        if (S.view === 'container') render();
+        if (S.view === 'container' && !S.edit) render();
       }, err => {
         console.error('container listener', err);
         S.container = null; S.containerMissing = true;
@@ -1985,20 +2045,137 @@ function syncDataListeners() {
       });
     }
   }
-}
-function stopLocContainers() {
-  while (locUnsubs.length) { try { locUnsubs.pop()(); } catch (e) {} }
-  S.locContainersFor = null;
-  S.locContainers = []; S.locPlaces = []; S.locThings = [];
-  S.locContainersLoaded = S.locPlacesLoaded = S.locThingsLoaded = false;
+  // History for the container / loose item on screen
+  const wantHist = S.edit ? historyKey
+    : (S.view === 'container' && S.containerId) ? 'containers/' + S.containerId
+    : (S.view === 'thing' && S.thingId) ? 'things/' + S.thingId : null;
+  if (wantHist !== historyKey) {
+    if (historyUnsub) { try { historyUnsub(); } catch (e) {} }
+    historyUnsub = null; historyKey = wantHist;
+    S.history = { list: [], loaded: false };
+    if (wantHist) {
+      const [col, id] = wantHist.split('/');
+      historyUnsub = onSnapshot(query(collection(db, col, id, 'history'), orderBy('at', 'desc'), limit(30)), snap => {
+        S.history = { list: snap.docs.map(d => ({ id: d.id, ...d.data() })), loaded: true };
+        const el = document.getElementById('history-list');
+        if (el) el.innerHTML = historyListHtml();
+      }, err => {
+        console.warn('history', err);
+        S.history = { list: [], loaded: true };
+        const el = document.getElementById('history-list');
+        if (el) el.innerHTML = historyListHtml();
+      });
+    }
+  }
 }
 function stopContainerListener() {
   if (containerUnsub) { try { containerUnsub(); } catch (e) {} }
   containerUnsub = null; containerUnsubId = null;
+  if (historyUnsub) { try { historyUnsub(); } catch (e) {} }
+  historyUnsub = null; historyKey = null;
+}
+
+// ----- History -----
+function fmtWhen(ts) {
+  const d = ts && ts.toDate ? ts.toDate() : (typeof ts === 'number' ? new Date(ts) : null);
+  if (!d) return 'just now';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }) + ', ' +
+    d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+function fmtDay(ms) {
+  const d = typeof ms === 'number' ? new Date(ms) : (ms && ms.toDate ? ms.toDate() : null);
+  return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+}
+
+function historyListHtml() {
+  const h = S.history || { list: [], loaded: false };
+  if (!h.loaded) return '<p class="muted small" style="margin:0">Loading…</p>';
+  if (!h.list.length) return '<p class="muted small" style="margin:0">No changes recorded yet.</p>';
+  return h.list.map(x => `
+    <div class="hist-row">
+      <div><b>${esc(x.byName || 'Someone')}</b> ${esc(x.text)}</div>
+      <div class="muted small">${esc(fmtWhen(x.at))}</div>
+    </div>`).join('');
+}
+function historyCardHtml() {
+  return `<div class="card" style="margin-bottom:12px"><h3>History</h3><div id="history-list">${historyListHtml()}</div></div>`;
+}
+
+// Adds a history line to a batch (or writes it on its own)
+function historyEntry(kind, id, text, type) {
+  return { ref: doc(collection(db, KIND_COLLECTION[kind], id, 'history')), data: { at: serverTimestamp(), byUid: S.user.uid, byName: myName(), text: String(text).slice(0, 500), type: type || 'edit' } };
+}
+function addHistoryToBatch(batch, kind, id, text, type) {
+  if (!text) return;
+  const h = historyEntry(kind, id, text, type);
+  batch.set(h.ref, h.data);
+}
+
+function listNames(arr) {
+  const q = arr.map(x => '"' + x + '"');
+  if (q.length <= 3) return q.join(', ');
+  return q.slice(0, 3).join(', ') + ' and ' + (q.length - 3) + ' more';
+}
+
+function describeChanges(kind, before, after, photosAdded, photosRemoved) {
+  const parts = [];
+  const word = kind === 'container' ? 'container' : 'item';
+  if (!before) {
+    parts.push(kind === 'container' ? 'set up this container' : 'added this item');
+    if (after.items && after.items.length) parts.push('with ' + after.items.length + ' item' + (after.items.length === 1 ? '' : 's'));
+  } else {
+    const nameKey = kind === 'container' ? 'nickname' : 'name';
+    if ((before[nameKey] || '') !== (after[nameKey] || '')) parts.push(after[nameKey] ? 'renamed it "' + after[nameKey] + '"' : 'removed the ' + (kind === 'container' ? 'nickname' : 'name'));
+    if (kind === 'container') {
+      const bMap = new Map((before.items || []).map(i => [i.id, i]));
+      const aMap = new Map((after.items || []).map(i => [i.id, i]));
+      const added = after.items.filter(i => !bMap.has(i.id)).map(i => i.text);
+      const removed = (before.items || []).filter(i => !aMap.has(i.id)).map(i => i.text);
+      const changed = [];
+      after.items.forEach(i => {
+        const b = bMap.get(i.id);
+        if (!b) return;
+        if (b.text !== i.text) changed.push('changed "' + b.text + '" to "' + i.text + '"');
+        else if ((b.qty ?? null) !== (i.qty ?? null)) changed.push(i.qty == null ? 'removed the quantity for "' + i.text + '"' : 'set "' + i.text + '" to ' + i.qty);
+      });
+      if (added.length) parts.push('added ' + listNames(added));
+      if (removed.length) parts.push('removed ' + listNames(removed));
+      parts.push(...changed.slice(0, 3));
+      if (changed.length > 3) parts.push('made ' + (changed.length - 3) + ' other item change' + (changed.length - 3 === 1 ? '' : 's'));
+    }
+    if (kind === 'thing' && (before.notes || '') !== (after.notes || '')) parts.push('updated the notes');
+    const bt = before.tags || [], at = after.tags || [];
+    const tAdd = at.filter(t => !bt.includes(t)), tRem = bt.filter(t => !at.includes(t));
+    if (tAdd.length) parts.push('added tag' + (tAdd.length === 1 ? ' ' : 's ') + tAdd.join(', '));
+    if (tRem.length) parts.push('removed tag' + (tRem.length === 1 ? ' ' : 's ') + tRem.join(', '));
+    if ((before.placeId || null) !== (after.placeId || null)) {
+      parts.push(after.placeId ? 'moved it to ' + placeLabel(after.placeId) : 'took it off ' + (placeLabel(before.placeId) || 'its shelf'));
+    }
+    if (after.locationId && before.locationId && after.locationId !== before.locationId) {
+      parts.push('moved this ' + word + ' to ' + ((locById(after.locationId) || {}).name || 'another location'));
+    }
+  }
+  if (photosAdded) parts.push('added ' + photosAdded + ' photo' + (photosAdded === 1 ? '' : 's'));
+  if (photosRemoved) parts.push('removed ' + photosRemoved + ' photo' + (photosRemoved === 1 ? '' : 's'));
+  if (!parts.length) return null;
+  if (!before && parts[1] && parts[1].startsWith('with')) parts.splice(0, 2, parts[0] + ' ' + parts[1]);
+  return parts.join('; ');
+}
+
+async function deleteHistory(col, id) {
+  try {
+    const snap = await getDocs(collection(db, col, id, 'history'));
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const b = writeBatch(db);
+      snap.docs.slice(i, i + 400).forEach(d => b.delete(d.ref));
+      await b.commit();
+    }
+  } catch (e) { console.warn('history cleanup', e); }
 }
 
 // ----- Places (shelves & sections) helpers -----
-const placeById = id => S.locPlaces.find(p => p.id === id);
+const placeById = id => S.locPlaces.find(p => p.id === id) || allOf('places').find(p => p.id === id);
 const sections = () => S.locPlaces.filter(p => p.kind === 'section');
 const shelvesIn = sectionId => S.locPlaces.filter(p => p.kind === 'shelf' && (p.sectionId || null) === (sectionId || null));
 function placeName(p) {
@@ -2012,9 +2189,9 @@ function placeLabel(placeId) {
   return placeName(p);
 }
 // Everything whose place is this place (for a section: also everything on its shelves)
-function inPlace(list, placeId, includeShelves) {
+function inPlace(list, placeId, includeShelves, places) {
   const ids = new Set([placeId]);
-  if (includeShelves) shelvesIn(placeId).forEach(s => ids.add(s.id));
+  if (includeShelves) (places || S.locPlaces).filter(p => p.kind === 'shelf' && p.sectionId === placeId).forEach(s => ids.add(s.id));
   return list.filter(x => x.placeId && ids.has(x.placeId));
 }
 function placeOptionsHtml(selected) {
@@ -2048,12 +2225,16 @@ function containerCardHtml(c, opts = {}) {
   const n = (c.items || []).length;
   const ph = (c.photos || [])[0];
   const where = opts.showPlace && c.placeId ? placeLabel(c.placeId) : '';
+  const outItems = (c.items || []).filter(i => i.checkout).length;
+  const badges = (c.checkout ? '<span class="badge pending">Checked out</span> ' : '') + (outItems ? `<span class="badge pending">${outItems} item${outItems === 1 ? '' : 's'} out</span> ` : '');
   return `
     <button class="card ctr-card" onclick="openContainer('${c.id}')">
       <span class="ctr-thumb">${ph ? `<img src="${esc(ph.url)}" alt="" loading="lazy">` : ICONS.box('#3D8F41', 26)}</span>
       <span style="min-width:0;flex:1">
         <div class="name">${esc(c.nickname || 'Unnamed container')}</div>
-        <div class="meta"><span class="id-pill">${esc(c.id)}</span> &nbsp;${n} item${n === 1 ? '' : 's'}${where ? ' · ' + esc(where) : ''}</div>
+        <div class="meta"><span class="id-pill">${esc(c.id)}</span> &nbsp;${n} item${n === 1 ? '' : 's'}${where ? ' · ' + esc(where) : ''}${opts.locName ? ' · ' + esc(opts.locName) : ''}</div>
+        ${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}
+        ${opts.matches && opts.matches.length ? `<div class="preview"><span class="muted">Matches:</span> ${esc(opts.matches.join(' · '))}</div>` : ''}
         ${n ? (opts.full
           ? `<ul class="item-list compact">${c.items.map(i => `<li><span>${esc(i.text)}</span>${i.qty ? `<span class="qty">× ${esc(i.qty)}</span>` : ''}</li>`).join('')}</ul>`
           : `<div class="preview">${esc(itemsPreview(c))}</div>`) : ''}
@@ -2070,7 +2251,8 @@ function thingCardHtml(t, opts = {}) {
       <span class="ctr-thumb" style="background:var(--purple-soft)">${ph ? `<img src="${esc(ph.url)}" alt="" loading="lazy">` : ICONS.tagIcon('#7C3AED', 24)}</span>
       <span style="min-width:0;flex:1">
         <div class="name">${esc(t.name || 'Unnamed item')}</div>
-        <div class="meta"><span class="id-pill" style="background:var(--purple)">${esc(t.id)}</span>${where ? ' &nbsp;' + esc(where) : ''}</div>
+        <div class="meta"><span class="id-pill" style="background:var(--purple)">${esc(t.id)}</span>${where ? ' &nbsp;' + esc(where) : ''}${opts.locName ? ' · ' + esc(opts.locName) : ''}</div>
+        ${t.checkout ? '<div style="margin-top:4px"><span class="badge pending">Checked out</span></div>' : ''}
         ${t.notes ? `<div class="preview">${esc(t.notes)}</div>` : ''}
         ${(t.tags || []).length ? `<div class="tags" style="margin-top:6px">${t.tags.map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}
       </span>
@@ -2079,9 +2261,10 @@ function thingCardHtml(t, opts = {}) {
 
 function placeCardHtml(p) {
   const isSection = p.kind === 'section';
-  const cCount = inPlace(S.locContainers, p.id, isSection).length;
-  const tCount = inPlace(S.locThings, p.id, isSection).length;
-  const shelfCount = isSection ? shelvesIn(p.id).length : 0;
+  const d = G.data[p.locationId] || { containers: [], things: [], places: [] };
+  const cCount = inPlace(d.containers, p.id, isSection, d.places).length;
+  const tCount = inPlace(d.things, p.id, isSection, d.places).length;
+  const shelfCount = isSection ? d.places.filter(x => x.kind === 'shelf' && x.sectionId === p.id).length : 0;
   const bits = [];
   if (isSection) bits.push(shelfCount + ' shel' + (shelfCount === 1 ? 'f' : 'ves'));
   bits.push(cCount + ' container' + (cCount === 1 ? '' : 's'));
@@ -2288,6 +2471,7 @@ function containerView() {
   if (!c) return '<div class="spinner" style="margin-top:20vh"></div>';
   if (c.locationId && S.currentLocId !== c.locationId) { S.currentLocId = c.locationId; setTimeout(render, 0); }
   const loc = locById(c.locationId);
+  const editable = canEdit(loc);
   const items = c.items || [];
   const where = c.placeId ? placeLabel(c.placeId) : '';
   return `
@@ -2299,21 +2483,29 @@ function containerView() {
       ${where ? `<button class="link small" onclick="openPlace('${c.placeId}')">${ICONS.shelf('#7C3AED', 14)} ${esc(where)}</button>` : ''}
       ${tagsHtml(c.tags)}
     </div>
-    ${canEdit(loc) ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+    ${editable ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
   </div>
+  ${checkoutBlockHtml('container', c, editable)}
   <div class="card" style="margin-bottom:12px">
     <h3>What's inside</h3>
     ${items.length
-      ? `<ul class="item-list">${items.map(i => `<li><span>${esc(i.text)}</span>${i.qty ? `<span class="qty">× ${esc(i.qty)}</span>` : ''}</li>`).join('')}</ul>`
+      ? `<ul class="item-list">${items.map(i => `<li>
+          <span style="flex:1;min-width:0">${esc(i.text)}${i.qty ? ` <span class="muted">× ${esc(i.qty)}</span>` : ''}
+            ${i.checkout ? `<div class="muted small">Out with ${esc(i.checkout.byName || 'someone')} since ${esc(fmtDay(i.checkout.at))}${i.checkout.note ? ' · ' + esc(i.checkout.note) : ''}</div>` : ''}</span>
+          ${editable && !c.checkout ? (i.checkout
+            ? `<button class="btn text sm" style="padding:4px 8px" onclick="returnItem('${i.id}', this)">Return</button>`
+            : `<button class="btn text sm" style="padding:4px 8px" onclick="openCheckout('item', '${i.id}')">Take out</button>`) : ''}
+        </li>`).join('')}</ul>`
       : `<p class="muted" style="margin:0">No items listed yet.</p>`}
   </div>
   ${photosCardHtml(c.photos || [], 'container')}
-  ${updatedLine(c)}`;
+  ${historyCardHtml()}`;
 }
 
 function placeView() {
   if (!S.locPlacesLoaded) return '<div class="spinner" style="margin-top:20vh"></div>';
   const p = placeById(S.placeId);
+  if (p && p.locationId !== S.currentLocId) { S.currentLocId = p.locationId; deriveLoc(); }
   if (!p) return backLink() + `<div class="card empty"><h2>Not found</h2><p class="muted" style="margin:0">This shelf or section may have been deleted, or you don't have access.</p></div>`;
   const loc = locById(p.locationId);
   const editable = canEdit(loc);
@@ -2356,8 +2548,9 @@ function placeView() {
 }
 
 function thingView() {
-  if (!S.locThingsLoaded) return '<div class="spinner" style="margin-top:20vh"></div>';
-  const t = S.locThings.find(x => x.id === S.thingId);
+  const t = findThing(S.thingId);
+  if (t && t.locationId !== S.currentLocId) { S.currentLocId = t.locationId; deriveLoc(); }
+  if (!t && !S.locThingsLoaded) return '<div class="spinner" style="margin-top:20vh"></div>';
   if (!t) return backLink() + `<div class="card empty"><h2>Item not found</h2><p class="muted" style="margin:0">It may have been deleted, or moved to a location you don't have access to.</p></div>`;
   const loc = locById(t.locationId);
   const where = t.placeId ? placeLabel(t.placeId) : '';
@@ -2372,13 +2565,14 @@ function thingView() {
     </div>
     ${canEdit(loc) ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
   </div>
+  ${checkoutBlockHtml('thing', t, canEdit(loc))}
   ${t.notes ? `<div class="card" style="margin-bottom:12px"><h3>Notes</h3><p style="margin:0;white-space:pre-wrap">${esc(t.notes)}</p></div>` : ''}
   ${photosCardHtml(t.photos || [], 'thing')}
-  ${updatedLine(t)}`;
+  ${historyCardHtml()}`;
 }
 
 window.viewPhoto = function (owner, i) {
-  const src = owner === 'container' ? S.container : S.locThings.find(x => x.id === S.thingId);
+  const src = owner === 'container' ? S.container : findThing(S.thingId);
   const ph = ((src && src.photos) || [])[i];
   if (ph) openSheet({ type: 'photo', url: ph.url });
 };
@@ -2392,8 +2586,9 @@ window.editEntity = function () {
   if (S.view === 'container') {
     const c = S.container; if (!c) return;
     e = Object.assign(baseEdit('container', c.id, false, c.locationId), {
+      original: JSON.parse(JSON.stringify(c)),
       nickname: c.nickname || '', placeId: c.placeId || '',
-      items: (c.items || []).map(i => ({ id: i.id || uidShort(), text: i.text || '', qty: i.qty == null ? '' : String(i.qty) })),
+      items: (c.items || []).map(i => Object.assign({ id: i.id || uidShort(), text: i.text || '', qty: i.qty == null ? '' : String(i.qty) }, i.checkout ? { checkout: i.checkout } : {})),
       tags: (c.tags || []).slice(), photos: (c.photos || []).slice()
     });
     if (!e.items.length) e.items.push(newItem());
@@ -2401,8 +2596,9 @@ window.editEntity = function () {
     const p = placeById(S.placeId); if (!p) return;
     e = Object.assign(baseEdit('place', p.id, false, p.locationId), { placeKind: p.kind, name: p.name || '', sectionId: p.sectionId || '' });
   } else {
-    const t = S.locThings.find(x => x.id === S.thingId); if (!t) return;
+    const t = findThing(S.thingId); if (!t) return;
     e = Object.assign(baseEdit('thing', t.id, false, t.locationId), {
+      original: JSON.parse(JSON.stringify(t)),
       name: t.name || '', notes: t.notes || '', placeId: t.placeId || '', tags: (t.tags || []).slice(), photos: (t.photos || []).slice()
     });
   }
@@ -2691,10 +2887,11 @@ window.saveEntity = async function (btn) {
 
     const { uploaded, failed } = await uploadPending(e);
     const photos = e.photos.filter(ph => !e.removed.includes(ph.path)).concat(uploaded);
-    const original = e.kind === 'container' ? S.container : S.locThings.find(x => x.id === e.id);
+    const original = e.isNew ? null : e.original;
     const moved = !e.isNew && original && original.locationId !== e.locationId;
     const batch2 = writeBatch(db);
     const data = { ...fields, photos, ...who };
+    addHistoryToBatch(batch2, e.kind, e.id, describeChanges(e.kind, original, { ...fields, locationId: e.locationId }, uploaded.length, e.removed.length));
     if (moved) {
       data.locationId = e.locationId;
       if (e.kind === 'container') batch2.update(doc(db, 'stickers', e.id), { locationId: e.locationId });
@@ -2713,9 +2910,14 @@ window.saveContainer = window.saveEntity;
 
 function cleanItems(items) {
   return items
-    .map(i => ({ id: i.id, text: (i.text || '').trim(), qty: i.qty === '' || i.qty == null ? null : parseFloat(i.qty) }))
+    .map(i => ({ id: i.id, text: (i.text || '').trim(), qty: i.qty === '' || i.qty == null ? null : parseFloat(i.qty), checkout: i.checkout }))
     .filter(i => i.text)
-    .map(i => (i.qty == null || isNaN(i.qty)) ? { id: i.id, text: i.text } : i);
+    .map(i => {
+      const out = { id: i.id, text: i.text };
+      if (i.qty != null && !isNaN(i.qty)) out.qty = i.qty;
+      if (i.checkout) out.checkout = i.checkout;
+      return out;
+    });
 }
 
 function finishSave(e, failed, open) {
@@ -2738,6 +2940,7 @@ window.confirmDeleteEntity = function () {
       confirmLabel: 'Delete', danger: true,
       action: async () => {
         await Promise.all((c.photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {})));
+        await deleteHistory('containers', c.id);
         const batch = writeBatch(db);
         batch.delete(doc(db, 'containers', c.id));
         batch.update(doc(db, 'stickers', c.id), { status: 'unclaimed', locationId: deleteField(), claimedByUid: deleteField(), claimedAt: deleteField() });
@@ -2746,12 +2949,13 @@ window.confirmDeleteEntity = function () {
       }
     });
   } else if (e.kind === 'thing') {
-    const t = S.locThings.find(x => x.id === e.id); if (!t) return;
+    const t = e.original || findThing(e.id); if (!t) return;
     askConfirm({
       title: 'Delete ' + esc(t.name || t.id) + '?', message: 'This removes the item and its photos.',
       confirmLabel: 'Delete', danger: true,
       action: async () => {
         await Promise.all((t.photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {})));
+        await deleteHistory('things', t.id);
         await deleteDoc(doc(db, 'things', t.id));
         afterDelete('Item deleted');
       }
@@ -2805,6 +3009,13 @@ window.openPlacementScanner = function (placeId) {
 
 function scannerSheet() {
   const sh = S.sheet;
+  if (sh.mode === 'pick') {
+    return `
+    ${sheetHead('Scan a shelf or section')}
+    <div class="scan-wrap"><video id="scan-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
+    <p id="scan-msg" class="muted small center">Scan the shelf or section it's going back to.</p>
+    <button class="btn ghost block" onclick="backToCheckin()">Back</button>`;
+  }
   if (sh.mode === 'place') {
     const p = placeById(sh.placeId);
     return `
@@ -2896,6 +3107,7 @@ function handleScanText(text) {
     return;
   }
   if (S.sheet && S.sheet.mode === 'place') { placementScanned(id); return; }
+  if (S.sheet && S.sheet.mode === 'pick') { pickScanned(id); return; }
   if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
   openSticker(id);
 }
@@ -2922,7 +3134,10 @@ async function placementScanned(id) {
     } else if (c.placeId === p.id) {
       log({ id, name: c.nickname || 'Unnamed container', msg: 'Already here', ok: true });
     } else {
-      await updateDoc(doc(db, 'containers', id), { placeId: p.id, updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() });
+      const b = writeBatch(db);
+      b.update(doc(db, 'containers', id), { placeId: p.id, updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() });
+      addHistoryToBatch(b, 'container', id, c.placeId ? 'moved it from ' + placeLabel(c.placeId) + ' to ' + placeLabel(p.id) : 'placed it on ' + placeLabel(p.id), 'place');
+      await b.commit();
       if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
       log({ id, name: c.nickname || 'Unnamed container', msg: c.placeId ? 'Moved from ' + placeLabel(c.placeId) : 'Placed', ok: true });
     }
@@ -2931,6 +3146,262 @@ async function placementScanned(id) {
     log({ id, name: 'Error', msg: 'Couldn\'t save. Try again.', ok: false });
   }
   setTimeout(() => { scanPaused = false; }, 600);
+}
+
+
+// ===================== Check out / check in =====================
+function checkoutBlockHtml(kind, x, editable) {
+  if (x.checkout) {
+    const co = x.checkout;
+    return `
+    <div class="card out-card" style="margin-bottom:12px">
+      <div style="flex:1;min-width:0">
+        <div style="font-family:Nunito;font-weight:800">Checked out by ${esc(co.byName || 'someone')}</div>
+        <div class="small">${esc(fmtDay(co.at))}${co.note ? ' · ' + esc(co.note) : ''}</div>
+      </div>
+      ${editable ? `<button class="btn primary sm" onclick="openCheckin('${kind}')">Check in</button>` : ''}
+    </div>`;
+  }
+  if (!editable) return '';
+  return `<button class="btn ghost block" style="margin-bottom:12px" onclick="openCheckout('${kind}')">Check out ${kind === 'container' ? 'this container' : 'this item'}</button>`;
+}
+
+function currentEntity(kind) {
+  return kind === 'thing' ? findThing(S.thingId) : S.container;
+}
+
+window.openCheckout = function (kind, itemId) {
+  const x = currentEntity(kind === 'item' ? 'container' : kind);
+  if (!x) return;
+  const label = kind === 'item' ? ((x.items || []).find(i => i.id === itemId) || {}).text : (kind === 'container' ? (x.nickname || x.id) : (x.name || x.id));
+  openSheet({ type: 'checkout', kind, itemId, label });
+};
+
+function checkoutSheet() {
+  const sh = S.sheet;
+  return `
+  ${sheetHead(sh.kind === 'item' ? 'Take out an item' : 'Check out')}
+  <p>${sh.kind === 'item' ? 'Taking <b>' + esc(sh.label) + '</b> out of this container.' : 'Taking <b>' + esc(sh.label) + '</b> with you.'}</p>
+  <form onsubmit="confirmCheckout(event)">
+    <div class="field"><label for="co-note">Note (optional)</label><input id="co-note" name="note" type="text" maxlength="120" placeholder="e.g. To the house for the holidays" autofocus></div>
+    <button class="btn primary block" type="submit">${sh.kind === 'item' ? 'Take out' : 'Check out'}</button>
+  </form>`;
+}
+
+window.confirmCheckout = async function (ev) {
+  ev.preventDefault();
+  const sh = S.sheet;
+  const note = ev.target.note.value.trim();
+  const co = { byUid: S.user.uid, byName: myName(), at: Date.now() };
+  if (note) co.note = note;
+  const btn = ev.target.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Saving…');
+  try {
+    const b = writeBatch(db);
+    const who = { updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() };
+    if (sh.kind === 'item') {
+      const c = S.container;
+      const items = (c.items || []).map(i => i.id === sh.itemId ? { ...i, checkout: co } : i);
+      b.update(doc(db, 'containers', c.id), { items, ...who });
+      addHistoryToBatch(b, 'container', c.id, 'took out "' + sh.label + '"' + (note ? ' (' + note + ')' : ''), 'checkout');
+    } else {
+      const x = currentEntity(sh.kind);
+      b.update(doc(db, KIND_COLLECTION[sh.kind], x.id), { checkout: co, ...who });
+      addHistoryToBatch(b, sh.kind, x.id, 'checked it out' + (note ? ' (' + note + ')' : ''), 'checkout');
+    }
+    await b.commit();
+    closeSheet();
+    toast(sh.kind === 'item' ? 'Item taken out' : 'Checked out');
+  } catch (err) {
+    console.error('checkout', err);
+    toast('Could not save. Please try again.');
+    setBusy(btn, false);
+  }
+};
+
+window.returnItem = async function (itemId, btn) {
+  const c = S.container;
+  if (!c) return;
+  const it = (c.items || []).find(i => i.id === itemId);
+  if (!it) return;
+  setBusy(btn, true, '…');
+  try {
+    const items = c.items.map(i => { if (i.id !== itemId) return i; const { checkout, ...rest } = i; return rest; });
+    const b = writeBatch(db);
+    b.update(doc(db, 'containers', c.id), { items, updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() });
+    addHistoryToBatch(b, 'container', c.id, 'put "' + it.text + '" back', 'checkin');
+    await b.commit();
+    toast('Returned');
+  } catch (err) {
+    console.error('return item', err);
+    toast('Could not save. Please try again.');
+    setBusy(btn, false);
+  }
+};
+
+window.openCheckin = function (kind) {
+  const x = currentEntity(kind);
+  if (!x) return;
+  openSheet({ type: 'checkin', kind, placeId: x.placeId || '', origPlaceId: x.placeId || '' });
+};
+
+function checkinSheet() {
+  const sh = S.sheet;
+  return `
+  ${sheetHead('Check in')}
+  <div class="field">
+    <label for="ci-place">Where is it going back?</label>
+    <select id="ci-place" onchange="setCheckinPlace(this.value)">${placeOptionsHtml(sh.placeId)}</select>
+  </div>
+  <button class="btn ghost block" style="margin-bottom:10px" onclick="pickPlaceByScan()">${ICONS.scan('currentColor', 18)} Scan a shelf or section instead</button>
+  <button class="btn primary block" onclick="confirmCheckin(this)">Check in</button>`;
+}
+
+window.setCheckinPlace = function (v) { if (S.sheet) S.sheet.placeId = v; };
+window.pickPlaceByScan = function () {
+  const back = Object.assign({}, S.sheet);
+  S.sheet = { type: 'scanner', mode: 'pick', back };
+  renderSheet();
+  startScanner();
+};
+window.backToCheckin = function () {
+  const back = S.sheet && S.sheet.back;
+  stopScanner();
+  S.sheet = back || null;
+  renderSheet();
+};
+function pickScanned(id) {
+  const p = placeById(id);
+  if (!p || p.locationId !== S.currentLocId) {
+    scanPaused = true;
+    setScanMsg(id.startsWith('C-') ? 'That\'s a container. Scan a shelf or section.' : 'That shelf or section isn\'t in this location.');
+    setTimeout(() => { scanPaused = false; setScanMsg('Scan the shelf or section it\'s going back to.'); }, 1500);
+    return;
+  }
+  const back = S.sheet.back;
+  stopScanner();
+  back.placeId = id;
+  S.sheet = back;
+  renderSheet();
+  toast(placeLabel(id));
+}
+
+window.confirmCheckin = async function (btn) {
+  const sh = S.sheet;
+  const x = currentEntity(sh.kind);
+  if (!x) return;
+  setBusy(btn, true, 'Saving…');
+  try {
+    const placeId = sh.placeId || null;
+    const b = writeBatch(db);
+    b.update(doc(db, KIND_COLLECTION[sh.kind], x.id), { checkout: null, placeId, updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() });
+    const moved = (placeId || '') !== (sh.origPlaceId || '');
+    addHistoryToBatch(b, sh.kind, x.id, 'checked it back in' + (moved ? (placeId ? ' to ' + placeLabel(placeId) : ' (not on a shelf)') : ''), 'checkin');
+    await b.commit();
+    closeSheet();
+    toast('Checked in');
+  } catch (err) {
+    console.error('checkin', err);
+    toast('Could not save. Please try again.');
+    setBusy(btn, false);
+  }
+};
+
+// "Currently checked out" across every location (home screen)
+function checkedOutList() {
+  const out = [];
+  S.locations.forEach(loc => {
+    const d = G.data[loc.id];
+    if (!d) return;
+    d.containers.forEach(c => {
+      if (c.checkout) out.push({ open: `openContainer('${c.id}')`, name: c.nickname || c.id, sub: 'Container', co: c.checkout, loc: loc.name });
+      (c.items || []).forEach(i => {
+        if (i.checkout) out.push({ open: `openContainer('${c.id}')`, name: i.text, sub: 'From ' + (c.nickname || c.id), co: i.checkout, loc: loc.name });
+      });
+    });
+    d.things.forEach(t => {
+      if (t.checkout) out.push({ open: `openThing('${t.id}')`, name: t.name || t.id, sub: 'Loose item', co: t.checkout, loc: loc.name });
+    });
+  });
+  return out.sort((a, b) => (b.co.at || 0) - (a.co.at || 0));
+}
+
+function checkedOutHtml() {
+  const list = checkedOutList();
+  if (!list.length) return '';
+  return `
+  <div class="card" style="margin-bottom:14px">
+    <h3>Currently checked out · ${list.length}</h3>
+    ${list.slice(0, 20).map(x => `
+      <button class="row out-row" onclick="${x.open}">
+        <div class="who"><div class="n">${esc(x.name)}</div><div class="e">${esc(x.sub)} · ${esc(x.loc)}</div></div>
+        <div class="muted small" style="text-align:right">${esc(x.co.byName || '')}<br>${esc(fmtDay(x.co.at))}</div>
+      </button>`).join('')}
+  </div>`;
+}
+
+// ===================== Search =====================
+window.goSearch = function () {
+  S.view = 'search';
+  freshRender();
+  const q = document.getElementById('search-q');
+  if (q) q.focus();
+};
+
+function searchView() {
+  const locOpts = `<option value="all">All locations</option>` + S.locations.map(l => `<option value="${l.id}" ${S.search.loc === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
+  return `
+  <div id="search-view">
+    <div class="page-head"><div class="grow"><h1>Search</h1></div></div>
+    <div class="card" style="margin-bottom:14px">
+      <input id="search-q" type="search" placeholder="Search items, boxes, tags, shelves…" value="${esc(S.search.q)}" oninput="searchInput(this.value)" autocomplete="off">
+      ${S.locations.length > 1 ? `<select style="margin-top:10px" onchange="searchLoc(this.value)">${locOpts}</select>` : ''}
+    </div>
+    <div id="search-results">${searchResultsHtml()}</div>
+  </div>`;
+}
+
+window.searchInput = function (v) { S.search.q = v; updateSearchResults(); };
+window.searchLoc = function (v) { S.search.loc = v; updateSearchResults(); };
+function updateSearchResults() {
+  const el = document.getElementById('search-results');
+  if (el) el.innerHTML = searchResultsHtml();
+}
+
+function searchResultsHtml() {
+  const tokens = (S.search.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const locs = S.locations.filter(l => S.search.loc === 'all' || l.id === S.search.loc);
+  const loading = locs.some(l => !G.data[l.id] || !G.data[l.id].loaded.containers || !G.data[l.id].loaded.things || !G.data[l.id].loaded.places);
+  if (!tokens.length) {
+    const n = locs.reduce((a, l) => a + ((G.data[l.id] || {}).containers || []).length, 0);
+    return `<p class="muted center" style="margin-top:24px">${loading ? 'Loading…' : 'Search across ' + n + ' container' + (n === 1 ? '' : 's') + '. Try "sweaters" or "christmas".'}</p>`;
+  }
+  const hit = hay => tokens.every(t => hay.includes(t));
+  const multi = S.locations.length > 1;
+  const cs = [], ts = [], ps = [];
+  locs.forEach(loc => {
+    const d = G.data[loc.id];
+    if (!d) return;
+    d.containers.forEach(c => {
+      const itemTexts = (c.items || []).map(i => i.text);
+      const hay = [c.id, c.nickname, ...(c.tags || []), ...itemTexts, placeLabel(c.placeId)].join(' ').toLowerCase();
+      if (hit(hay)) {
+        const matches = itemTexts.filter(t => tokens.some(tok => t.toLowerCase().includes(tok)));
+        cs.push(containerCardHtml(c, { showPlace: true, locName: multi ? loc.name : '', matches }));
+      }
+    });
+    d.things.forEach(t => {
+      const hay = [t.id, t.name, t.notes, ...(t.tags || []), placeLabel(t.placeId)].join(' ').toLowerCase();
+      if (hit(hay)) ts.push(thingCardHtml(t, { showPlace: true, locName: multi ? loc.name : '' }));
+    });
+    d.places.forEach(p => {
+      const hay = [p.id, p.name, p.kind, placeLabel(p.id)].join(' ').toLowerCase();
+      if (hit(hay)) ps.push(placeCardHtml(p));
+    });
+  });
+  if (!cs.length && !ts.length && !ps.length) return `<p class="muted center" style="margin-top:24px">${loading ? 'Loading…' : 'No matches.'}</p>`;
+  const group = (title, arr) => arr.length ? `<div class="section-label">${title} · ${arr.length}</div><div class="ctr-list">${arr.slice(0, 60).join('')}</div>` : '';
+  return group('Containers', cs) + group('Loose items', ts) + group('Shelves & sections', ps);
 }
 
 document.addEventListener('keydown', e => {
