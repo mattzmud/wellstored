@@ -203,6 +203,12 @@
   .scan-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .scan-frame { position: absolute; inset: 18%; border: 3px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); }
   .photo-full { width: 100%; border-radius: 12px; display: block; }
+  .ctr-list.nested { margin: 10px 0 0 22px; padding-left: 12px; border-left: 2px solid var(--border); }
+  .item-list.compact li { padding: 4px 0; font-size: 14px; border-top: 0; }
+  .ctr-card .item-list.compact { margin-top: 4px; }
+  textarea { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--r-input); background: #fff; font: inherit; color: var(--text); resize: vertical; }
+  textarea:focus { outline: 2px solid rgba(76,175,80,.35); border-color: var(--green); }
+  input:disabled { background: var(--bg); color: var(--muted); }
   @media (min-width: 768px) { .save-bar { bottom: 16px; } }
 
   /* Printed labels (shared by preview and print) */
@@ -252,7 +258,7 @@ import {
   applyActionCode, verifyPasswordResetCode, confirmPasswordReset
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, getDocs, collection, query, where,
+  getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, getDocs, deleteDoc, collection, query, where,
   onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, deleteField
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getStorage, ref as sRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js';
@@ -290,6 +296,13 @@ const S = {
   locContainers: [],
   locContainersFor: null,
   locContainersLoaded: false,
+  locPlaces: [],
+  locPlacesLoaded: false,
+  locThings: [],
+  locThingsLoaded: false,
+  locTab: 'containers',
+  placeId: null,
+  thingId: null,
   containerId: null,
   container: null,
   containerMissing: false,
@@ -366,6 +379,8 @@ const ICONS = {
   warehouse: (c = '#3D8F41', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>`,
   qr: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4M20 17v3"/></svg>`,
   scan: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>`,
+  shelf: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 3v18M20 3v18M4 9h16M4 15h16"/></svg>`,
+  tagIcon: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>`,
   camera: (c = 'currentColor', s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>`,
   user: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>`,
   people: (c = '#7C3AED', s = 30) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M16 14.6c3 .2 5.5 2 5.5 5.4"/></svg>`
@@ -667,7 +682,7 @@ function render() {
   // The print screen has its own inputs; don't rebuild it on background data changes.
   if (S.view === 'print' && document.getElementById('print-view')) { refreshSheetLive(); return; }
   // Same for the container edit form: its inputs are bound to S.edit and redrawn only on purpose.
-  if (S.view === 'container' && S.edit && document.getElementById('container-edit')) { refreshSheetLive(); return; }
+  if (['container', 'place', 'thing'].includes(S.view) && S.edit && document.getElementById('entity-edit')) { refreshSheetLive(); return; }
   syncDataListeners();
 
   let body;
@@ -675,7 +690,7 @@ function render() {
   else if (S.view === 'profile') body = profileView();
   else if (S.view === 'stickers') body = stickersView();
   else if (S.view === 'print') body = printView();
-  else if (S.view === 'container') body = containerView();
+  else if (['container', 'place', 'thing'].includes(S.view)) body = entityView();
   else if (S.view === 'location' && currentLoc()) body = locationView();
   else if (S.view === 'location' && S.justJoinedId) body = '<div class="spinner" style="margin-top:20vh"></div>';
   else if (S.locations.length === 0) body = onboardingView();
@@ -688,7 +703,7 @@ function render() {
 
 function navState() {
   if (S.view === 'profile') return 'profile';
-  if (S.view === 'container') return 'home';
+  if (['container', 'place', 'thing'].includes(S.view)) return 'home';
   if (S.view === 'stickers' || S.view === 'print') return 'stickers';
   return 'home';
 }
@@ -1312,7 +1327,7 @@ window.confirmDeleteLocation = function (locId) {
   const loc = locById(locId);
   askConfirm({
     title: 'Delete ' + esc(loc.name) + '?',
-    message: 'This permanently deletes the location, its containers and their photos for everyone who shares it. The stickers go back to being unused. It can\'t be undone.',
+    message: 'This permanently deletes the location, its containers, shelves, sections, loose items and photos for everyone who shares it. The stickers go back to being unused. It can\'t be undone.',
     requireText: loc.name,
     confirmLabel: 'Delete forever',
     danger: true,
@@ -1327,6 +1342,19 @@ window.confirmDeleteLocation = function (locId) {
           b.delete(d.ref);
           b.update(doc(db, 'stickers', d.id), { status: 'unclaimed', locationId: deleteField(), claimedByUid: deleteField(), claimedAt: deleteField() });
         });
+        await b.commit();
+      }
+      // Shelves/sections (release their stickers) and loose items (and their photos)
+      const placeSnap = await getDocs(query(collection(db, 'places'), where('locationId', '==', locId)));
+      const thingSnap = await getDocs(query(collection(db, 'things'), where('locationId', '==', locId)));
+      await Promise.all(thingSnap.docs.flatMap(d => (d.data().photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {}))));
+      const rest = placeSnap.docs.map(d => b => {
+        b.delete(d.ref);
+        b.update(doc(db, 'stickers', d.id), { status: 'unclaimed', locationId: deleteField(), claimedByUid: deleteField(), claimedAt: deleteField() });
+      }).concat(thingSnap.docs.map(d => b => b.delete(d.ref)));
+      for (let i = 0; i < rest.length; i += 200) {
+        const b = writeBatch(db);
+        rest.slice(i, i + 200).forEach(f => f(b));
         await b.commit();
       }
       const invSnap = await getDocs(query(collection(db, 'invites'), where('locationId', '==', locId)));
@@ -1891,10 +1919,12 @@ window.addEventListener('afterprint', () => {
   document.getElementById('print-root').innerHTML = '';
 });
 
-// ===================== Phase 3: scanning, containers, items, tags, photos =====================
+// ===================== Containers, shelves & sections, loose items, scanning =====================
 const ID_RE = /^(C|SH|SE)-[2-9A-HJKMNP-Z]{4}$/;
 const uidShort = () => Math.random().toString(36).slice(2, 10);
 const newItem = () => ({ id: uidShort(), text: '', qty: '' });
+const ENTITY_VIEWS = ['container', 'place', 'thing'];
+const KIND_COLLECTION = { container: 'containers', place: 'places', thing: 'things' };
 
 function waitForLocations(timeoutMs = 8000) {
   return new Promise(resolve => {
@@ -1912,25 +1942,31 @@ function freshRender() {
   window.scrollTo(0, 0);
 }
 
-// ----- Live data for the screen you're on -----
-let locContainersUnsub = null;
+// ----- Live data for the location you're working in -----
+const locUnsubs = [];
 let containerUnsub = null;
 let containerUnsubId = null;
 
 function syncDataListeners() {
   if (!S.user) return;
-  const wantLoc = S.view === 'location' ? S.currentLocId : null;
+  const wantLoc = (S.view === 'location' || ENTITY_VIEWS.includes(S.view)) ? S.currentLocId : null;
   if (wantLoc !== S.locContainersFor) {
     stopLocContainers();
-    if (wantLoc) {
+    if (wantLoc && locById(wantLoc)) {
       S.locContainersFor = wantLoc;
-      S.locContainersLoaded = false;
-      locContainersUnsub = onSnapshot(query(collection(db, 'containers'), where('locationId', '==', wantLoc)), snap => {
-        S.locContainers = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (a.nickname || '~').localeCompare(b.nickname || '~') || a.id.localeCompare(b.id));
-        S.locContainersLoaded = true;
-        if (S.view === 'location') render();
-      }, err => { console.error('containers listener', err); S.locContainersLoaded = true; render(); });
+      const listen = (col, key, sort) => {
+        S[key + 'Loaded'] = false;
+        locUnsubs.push(onSnapshot(query(collection(db, col), where('locationId', '==', wantLoc)), snap => {
+          S[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort(sort);
+          S[key + 'Loaded'] = true;
+          if (S.view === 'location' || (ENTITY_VIEWS.includes(S.view) && !S.edit)) render();
+          if (S.edit && key === 'locPlaces') refreshPlaceSelect();
+        }, err => { console.error(col + ' listener', err); S[key + 'Loaded'] = true; render(); }));
+      };
+      const byName = field => (a, b) => (a[field] || '~').localeCompare(b[field] || '~') || a.id.localeCompare(b.id);
+      listen('containers', 'locContainers', byName('nickname'));
+      listen('places', 'locPlaces', byName('name'));
+      listen('things', 'locThings', byName('name'));
     }
   }
   const wantCtr = (S.view === 'container' && S.containerId && !(S.edit && S.edit.isNew)) ? S.containerId : null;
@@ -1939,11 +1975,8 @@ function syncDataListeners() {
     if (wantCtr) {
       containerUnsubId = wantCtr;
       containerUnsub = onSnapshot(doc(db, 'containers', wantCtr), snap => {
-        if (!snap.exists()) {
-          S.container = null; S.containerMissing = true;
-        } else {
-          S.container = { id: snap.id, ...snap.data() }; S.containerMissing = false;
-        }
+        if (!snap.exists()) { S.container = null; S.containerMissing = true; }
+        else { S.container = { id: snap.id, ...snap.data() }; S.containerMissing = false; }
         if (S.view === 'container') render();
       }, err => {
         console.error('container listener', err);
@@ -1954,27 +1987,154 @@ function syncDataListeners() {
   }
 }
 function stopLocContainers() {
-  if (locContainersUnsub) { try { locContainersUnsub(); } catch (e) {} }
-  locContainersUnsub = null; S.locContainersFor = null; S.locContainers = [];
+  while (locUnsubs.length) { try { locUnsubs.pop()(); } catch (e) {} }
+  S.locContainersFor = null;
+  S.locContainers = []; S.locPlaces = []; S.locThings = [];
+  S.locContainersLoaded = S.locPlacesLoaded = S.locThingsLoaded = false;
 }
 function stopContainerListener() {
   if (containerUnsub) { try { containerUnsub(); } catch (e) {} }
   containerUnsub = null; containerUnsubId = null;
 }
 
-// ----- Location page: container list -----
+// ----- Places (shelves & sections) helpers -----
+const placeById = id => S.locPlaces.find(p => p.id === id);
+const sections = () => S.locPlaces.filter(p => p.kind === 'section');
+const shelvesIn = sectionId => S.locPlaces.filter(p => p.kind === 'shelf' && (p.sectionId || null) === (sectionId || null));
+function placeName(p) {
+  if (!p) return '';
+  return p.name || ((p.kind === 'shelf' ? 'Shelf ' : 'Section ') + p.id);
+}
+function placeLabel(placeId) {
+  const p = placeById(placeId);
+  if (!p) return '';
+  if (p.kind === 'shelf' && p.sectionId && placeById(p.sectionId)) return placeName(placeById(p.sectionId)) + ' › ' + placeName(p);
+  return placeName(p);
+}
+// Everything whose place is this place (for a section: also everything on its shelves)
+function inPlace(list, placeId, includeShelves) {
+  const ids = new Set([placeId]);
+  if (includeShelves) shelvesIn(placeId).forEach(s => ids.add(s.id));
+  return list.filter(x => x.placeId && ids.has(x.placeId));
+}
+function placeOptionsHtml(selected) {
+  const opt = (p, label) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${esc(label)}</option>`;
+  let html = `<option value="" ${!selected ? 'selected' : ''}>Not on a shelf or in a section</option>`;
+  sections().forEach(sec => {
+    html += `<optgroup label="${esc(placeName(sec))}">` + opt(sec, placeName(sec) + ' (anywhere in this section)') +
+      shelvesIn(sec.id).map(sh => opt(sh, placeName(sh))).join('') + '</optgroup>';
+  });
+  const loose = shelvesIn(null);
+  if (loose.length) html += `<optgroup label="Shelves">` + loose.map(sh => opt(sh, placeName(sh))).join('') + '</optgroup>';
+  return html;
+}
+function refreshPlaceSelect() {
+  const el = document.getElementById('ce-place');
+  if (el && S.edit) el.innerHTML = placeOptionsHtml(S.edit.placeId);
+  const sec = document.getElementById('ce-section');
+  if (sec && S.edit) sec.innerHTML = sectionOptionsHtml(S.edit.sectionId);
+}
+function sectionOptionsHtml(selected) {
+  return `<option value="" ${!selected ? 'selected' : ''}>Not in a section</option>` +
+    sections().map(s => `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${esc(placeName(s))}</option>`).join('');
+}
+
+// ----- Location page -----
 function itemsPreview(c) {
   return (c.items || []).map(i => i.text + (i.qty ? ' (' + i.qty + ')' : '')).join(' · ');
 }
 
+function containerCardHtml(c, opts = {}) {
+  const n = (c.items || []).length;
+  const ph = (c.photos || [])[0];
+  const where = opts.showPlace && c.placeId ? placeLabel(c.placeId) : '';
+  return `
+    <button class="card ctr-card" onclick="openContainer('${c.id}')">
+      <span class="ctr-thumb">${ph ? `<img src="${esc(ph.url)}" alt="" loading="lazy">` : ICONS.box('#3D8F41', 26)}</span>
+      <span style="min-width:0;flex:1">
+        <div class="name">${esc(c.nickname || 'Unnamed container')}</div>
+        <div class="meta"><span class="id-pill">${esc(c.id)}</span> &nbsp;${n} item${n === 1 ? '' : 's'}${where ? ' · ' + esc(where) : ''}</div>
+        ${n ? (opts.full
+          ? `<ul class="item-list compact">${c.items.map(i => `<li><span>${esc(i.text)}</span>${i.qty ? `<span class="qty">× ${esc(i.qty)}</span>` : ''}</li>`).join('')}</ul>`
+          : `<div class="preview">${esc(itemsPreview(c))}</div>`) : ''}
+        ${(c.tags || []).length ? `<div class="tags" style="margin-top:6px">${c.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      </span>
+    </button>`;
+}
+
+function thingCardHtml(t, opts = {}) {
+  const ph = (t.photos || [])[0];
+  const where = opts.showPlace && t.placeId ? placeLabel(t.placeId) : '';
+  return `
+    <button class="card ctr-card" onclick="openThing('${t.id}')">
+      <span class="ctr-thumb" style="background:var(--purple-soft)">${ph ? `<img src="${esc(ph.url)}" alt="" loading="lazy">` : ICONS.tagIcon('#7C3AED', 24)}</span>
+      <span style="min-width:0;flex:1">
+        <div class="name">${esc(t.name || 'Unnamed item')}</div>
+        <div class="meta"><span class="id-pill" style="background:var(--purple)">${esc(t.id)}</span>${where ? ' &nbsp;' + esc(where) : ''}</div>
+        ${t.notes ? `<div class="preview">${esc(t.notes)}</div>` : ''}
+        ${(t.tags || []).length ? `<div class="tags" style="margin-top:6px">${t.tags.map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}
+      </span>
+    </button>`;
+}
+
+function placeCardHtml(p) {
+  const isSection = p.kind === 'section';
+  const cCount = inPlace(S.locContainers, p.id, isSection).length;
+  const tCount = inPlace(S.locThings, p.id, isSection).length;
+  const shelfCount = isSection ? shelvesIn(p.id).length : 0;
+  const bits = [];
+  if (isSection) bits.push(shelfCount + ' shel' + (shelfCount === 1 ? 'f' : 'ves'));
+  bits.push(cCount + ' container' + (cCount === 1 ? '' : 's'));
+  if (tCount) bits.push(tCount + ' loose item' + (tCount === 1 ? '' : 's'));
+  return `
+    <button class="card ctr-card" onclick="openPlace('${p.id}')">
+      <span class="ctr-thumb" style="background:#EEF0F3">${isSection ? ICONS.warehouse('#6B7280', 24) : ICONS.shelf('#6B7280', 24)}</span>
+      <span style="min-width:0;flex:1">
+        <div class="name">${esc(placeName(p))}</div>
+        <div class="meta"><span class="id-pill" style="background:#6B7280">${esc(p.id)}</span> &nbsp;${bits.join(' · ')}</div>
+      </span>
+    </button>`;
+}
+
+window.setLocTab = function (tab) { S.locTab = tab; render(); };
+
 function locContainersHtml(loc) {
   const editable = canEdit(loc);
+  const tab = S.locTab || 'containers';
+  const tabs = [['containers', 'Containers', S.locContainers.length], ['places', 'Shelves', S.locPlaces.length], ['things', 'Loose items', S.locThings.length]];
   const actions = `
   <div class="btn-row" style="margin-bottom:12px">
     <button class="btn primary" onclick="openScanner()">${ICONS.scan('#fff', 18)} Scan a sticker</button>
     ${editable ? '<button class="btn ghost" onclick="goStickers()">Print stickers</button>' : ''}
-  </div>`;
-  if (!S.locContainersLoaded) return actions + '<div class="spinner" style="margin-top:8vh"></div>';
+  </div>
+  <div class="seg" style="margin-bottom:14px">${tabs.map(([k, l, n]) => `<label onclick="setLocTab('${k}')" style="${tab === k ? 'background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.06)' : ''}"><span>${l}${n ? ' · ' + n : ''}</span></label>`).join('')}</div>`;
+  if (!S.locContainersLoaded || !S.locPlacesLoaded || !S.locThingsLoaded) return actions + '<div class="spinner" style="margin-top:8vh"></div>';
+
+  if (tab === 'places') {
+    if (!S.locPlaces.length) {
+      return actions + `<div class="card empty"><div class="big-icon">${ICONS.shelf('#3D8F41', 36)}</div><h2>No shelves or sections yet</h2>
+        <p class="muted" style="margin:0">${editable ? 'Print shelf or section stickers, stick them up, then scan them to set them up.' : 'Nothing has been set up here yet.'}</p></div>`;
+    }
+    let html = '';
+    sections().forEach(sec => {
+      html += `<div class="section-label" style="margin-top:4px">Section</div><div class="ctr-list">${placeCardHtml(sec)}</div>`;
+      const shelves = shelvesIn(sec.id);
+      if (shelves.length) html += `<div class="ctr-list nested">${shelves.map(placeCardHtml).join('')}</div>`;
+    });
+    const loose = shelvesIn(null);
+    if (loose.length) html += `<div class="section-label">${sections().length ? 'Shelves not in a section' : 'Shelves'}</div><div class="ctr-list">${loose.map(placeCardHtml).join('')}</div>`;
+    return actions + html;
+  }
+
+  if (tab === 'things') {
+    const add = editable ? `<button class="btn ghost block" style="margin-bottom:12px" onclick="startThingSetup()">+ Add a loose item</button>` : '';
+    if (!S.locThings.length) {
+      return actions + add + `<div class="card empty"><div class="big-icon">${ICONS.tagIcon('#3D8F41', 36)}</div><h2>No loose items</h2>
+        <p class="muted" style="margin:0">For things that aren't in a box, like a bike or a couch.</p></div>`;
+    }
+    return actions + add + `<div class="ctr-list">${S.locThings.map(t => thingCardHtml(t, { showPlace: true })).join('')}</div>`;
+  }
+
   if (!S.locContainers.length) {
     return actions + `
     <div class="card empty">
@@ -1983,21 +2143,7 @@ function locContainersHtml(loc) {
       <p class="muted" style="margin:0">${editable ? 'Stick a label on a box, then scan it to add what\'s inside.' : 'Nothing has been added here yet.'}</p>
     </div>`;
   }
-  const cards = S.locContainers.map(c => {
-    const n = (c.items || []).length;
-    const ph = (c.photos || [])[0];
-    return `
-    <button class="card ctr-card" onclick="openContainer('${c.id}')">
-      <span class="ctr-thumb">${ph ? `<img src="${esc(ph.url)}" alt="" loading="lazy">` : ICONS.box('#3D8F41', 26)}</span>
-      <span style="min-width:0;flex:1">
-        <div class="name">${esc(c.nickname || 'Unnamed container')}</div>
-        <div class="meta"><span class="id-pill">${esc(c.id)}</span> &nbsp;${n} item${n === 1 ? '' : 's'}</div>
-        ${n ? `<div class="preview">${esc(itemsPreview(c))}</div>` : ''}
-        ${(c.tags || []).length ? `<div class="tags" style="margin-top:6px">${c.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
-      </span>
-    </button>`;
-  }).join('');
-  return actions + `<div class="section-label" style="margin-top:4px">${S.locContainers.length} container${S.locContainers.length === 1 ? '' : 's'}</div><div class="ctr-list">${cards}</div>`;
+  return actions + `<div class="ctr-list">${S.locContainers.map(c => containerCardHtml(c, { showPlace: true })).join('')}</div>`;
 }
 
 // ----- Opening a sticker (QR link, in-app scan or typed ID) -----
@@ -2029,14 +2175,10 @@ window.openSticker = async function (raw) {
   catch (err) { console.error(err); showInfo(id, 'Couldn\'t look up this sticker. Check your connection and try again.'); return; }
   if (!snap.exists()) { showInfo(id, 'We couldn\'t find this sticker. It may have been deleted.'); return; }
   const st = snap.data();
-  const label = (STICKER_TYPES[st.type] || { label: 'Sticker' }).label;
-  if (st.type !== 'container') {
-    showInfo(id, `This is a ${label.toLowerCase()} sticker. Setting up shelves and sections comes in the next update.`);
-    return;
-  }
   if (st.status === 'claimed') {
-    if (!locById(st.locationId)) { showInfo(id, 'This container belongs to a location you don\'t have access to. Ask its owner to invite you.'); return; }
-    openContainer(id);
+    if (!locById(st.locationId)) { showInfo(id, 'This belongs to a location you don\'t have access to. Ask its owner to invite you.'); return; }
+    S.currentLocId = st.locationId;
+    if (st.type === 'container') openContainer(id); else openPlace(id);
     return;
   }
   const editable = S.locations.filter(canEdit);
@@ -2046,7 +2188,8 @@ window.openSticker = async function (raw) {
       : 'This sticker hasn\'t been set up yet. Create a storage location first, then scan it again.');
     return;
   }
-  startSetup(id);
+  if (st.type === 'container') startSetup(id);
+  else startPlaceSetup(id, st.type);
 };
 
 function defaultEditLocation() {
@@ -2056,182 +2199,339 @@ function defaultEditLocation() {
   return ok(S.currentLocId) || ok(last) || (S.locations.find(canEdit) || {}).id || null;
 }
 
-function startSetup(id) {
-  S.view = 'container';
-  S.containerId = id;
-  S.container = null;
-  S.edit = { id, isNew: true, locationId: defaultEditLocation(), nickname: '', items: [newItem()], tags: [], photos: [], pending: [], removed: [], tagDraft: '' };
-  freshRender();
+function baseEdit(kind, id, isNew, locationId) {
+  return { kind, id, isNew, locationId, placeId: '', sectionId: '', nickname: '', name: '', notes: '', items: [], tags: [], photos: [], pending: [], removed: [], tagDraft: '' };
 }
 
-window.openContainer = function (id) {
-  discardPending();
-  S.view = 'container';
-  S.containerId = id;
-  S.edit = null;
-  if (!S.container || S.container.id !== id) { S.container = null; S.containerMissing = false; }
+function startSetup(id) {
+  const locId = defaultEditLocation();
+  S.view = 'container'; S.containerId = id; S.container = null; S.currentLocId = locId;
+  S.edit = Object.assign(baseEdit('container', id, true, locId), { items: [newItem()] });
+  freshRender();
+}
+function startPlaceSetup(id, type) {
+  const locId = defaultEditLocation();
+  S.view = 'place'; S.placeId = id; S.currentLocId = locId;
+  S.edit = Object.assign(baseEdit('place', id, true, locId), { placeKind: type });
+  freshRender();
+}
+window.startThingSetup = async function () {
+  const locId = defaultEditLocation();
+  let id = null;
+  for (let i = 0; i < 6 && !id; i++) {
+    const cand = 'I-' + randCode(4);
+    try { const s = await getDoc(doc(db, 'things', cand)); if (!s.exists()) id = cand; } catch (e) { console.warn(e); }
+  }
+  if (!id) { toast('Could not create an item ID. Try again.'); return; }
+  S.view = 'thing'; S.thingId = id; S.currentLocId = locId;
+  S.edit = baseEdit('thing', id, true, locId);
   freshRender();
 };
 
-window.containerBack = function () {
-  const locId = (S.container && S.container.locationId) || (S.edit && S.edit.locationId) || S.currentLocId;
+window.openContainer = function (id) {
+  discardPending();
+  S.view = 'container'; S.containerId = id; S.edit = null;
+  if (!S.container || S.container.id !== id) { S.container = null; S.containerMissing = false; }
+  freshRender();
+};
+window.openPlace = function (id) {
+  discardPending();
+  S.view = 'place'; S.placeId = id; S.edit = null;
+  freshRender();
+};
+window.openThing = function (id) {
+  discardPending();
+  S.view = 'thing'; S.thingId = id; S.edit = null;
+  freshRender();
+};
+
+window.entityBack = function () {
+  const locId = S.currentLocId;
   discardPending();
   S.edit = null;
   if (locId && locById(locId)) openLocation(locId); else goHome();
 };
+window.containerBack = window.entityBack;
 
-// ----- Container page -----
+function backLink() {
+  const loc = locById(S.currentLocId);
+  return `<button class="back" onclick="entityBack()">‹ ${esc(loc ? loc.name : 'Back')}</button>`;
+}
+
+// ----- View screens -----
+function entityView() {
+  if (S.edit) return `<div id="entity-edit">${editFormHtml()}</div>`;
+  if (S.view === 'container') return containerView();
+  if (S.view === 'place') return placeView();
+  return thingView();
+}
+
+function photosCardHtml(photos, owner) {
+  if (!photos.length) return '';
+  return `
+  <div class="card" style="margin-bottom:12px">
+    <h3>Photos</h3>
+    <div class="photo-grid">${photos.map((ph, i) => `<button class="photo" onclick="viewPhoto('${owner}', ${i})"><img src="${esc(ph.url)}" alt="" loading="lazy"></button>`).join('')}</div>
+  </div>`;
+}
+function updatedLine(x) {
+  const d = x.updatedAt && x.updatedAt.toDate ? x.updatedAt.toDate() : null;
+  return d ? `<p class="muted small">Last updated ${esc(d.toLocaleDateString())}${x.updatedByName ? ' by ' + esc(x.updatedByName) : ''}</p>` : '';
+}
+function tagsHtml(tags) {
+  return (tags || []).length ? `<div class="tags" style="margin-top:8px">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '';
+}
+
 function containerView() {
-  if (S.edit) return containerEditView();
-  const back = `<button class="back" onclick="containerBack()">‹ ${esc((locById(S.currentLocId) || {}).name || 'Back')}</button>`;
-  if (S.containerMissing) {
-    return back + `<div class="card empty"><h2>Container not found</h2><p class="muted" style="margin:0">It may have been deleted, or you don't have access.</p></div>`;
-  }
+  if (S.containerMissing) return backLink() + `<div class="card empty"><h2>Container not found</h2><p class="muted" style="margin:0">It may have been deleted, or you don't have access.</p></div>`;
   const c = S.container;
   if (!c) return '<div class="spinner" style="margin-top:20vh"></div>';
+  if (c.locationId && S.currentLocId !== c.locationId) { S.currentLocId = c.locationId; setTimeout(render, 0); }
   const loc = locById(c.locationId);
-  if (loc && S.currentLocId !== loc.id) { S.currentLocId = loc.id; }
-  const editable = canEdit(loc);
   const items = c.items || [];
-  const photos = c.photos || [];
-  const updated = c.updatedAt && c.updatedAt.toDate ? c.updatedAt.toDate() : null;
+  const where = c.placeId ? placeLabel(c.placeId) : '';
   return `
-  <button class="back" onclick="containerBack()">‹ ${esc(loc ? loc.name : 'Back')}</button>
+  ${backLink()}
   <div class="page-head">
     <div class="grow">
       <div style="margin-bottom:6px"><span class="id-pill" style="font-size:15px">${esc(c.id)}</span></div>
       <h1>${esc(c.nickname || 'Unnamed container')}</h1>
-      ${(c.tags || []).length ? `<div class="tags" style="margin-top:8px">${c.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      ${where ? `<button class="link small" onclick="openPlace('${c.placeId}')">${ICONS.shelf('#7C3AED', 14)} ${esc(where)}</button>` : ''}
+      ${tagsHtml(c.tags)}
     </div>
-    ${editable ? `<button class="btn ghost sm" onclick="editContainer()">Edit</button>` : ''}
+    ${canEdit(loc) ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
   </div>
-
   <div class="card" style="margin-bottom:12px">
     <h3>What's inside</h3>
     ${items.length
       ? `<ul class="item-list">${items.map(i => `<li><span>${esc(i.text)}</span>${i.qty ? `<span class="qty">× ${esc(i.qty)}</span>` : ''}</li>`).join('')}</ul>`
       : `<p class="muted" style="margin:0">No items listed yet.</p>`}
   </div>
-
-  ${photos.length ? `
-  <div class="card" style="margin-bottom:12px">
-    <h3>Photos</h3>
-    <div class="photo-grid">${photos.map((ph, i) => `<button class="photo" onclick="viewPhoto(${i})"><img src="${esc(ph.url)}" alt="" loading="lazy"></button>`).join('')}</div>
-  </div>` : ''}
-
-  <p class="muted small">${updated ? 'Last updated ' + esc(updated.toLocaleDateString()) + (c.updatedByName ? ' by ' + esc(c.updatedByName) : '') : ''}</p>`;
+  ${photosCardHtml(c.photos || [], 'container')}
+  ${updatedLine(c)}`;
 }
 
-window.viewPhoto = function (i) {
-  const ph = (S.container && S.container.photos || [])[i];
-  if (!ph) return;
-  openSheet({ type: 'photo', url: ph.url });
+function placeView() {
+  if (!S.locPlacesLoaded) return '<div class="spinner" style="margin-top:20vh"></div>';
+  const p = placeById(S.placeId);
+  if (!p) return backLink() + `<div class="card empty"><h2>Not found</h2><p class="muted" style="margin:0">This shelf or section may have been deleted, or you don't have access.</p></div>`;
+  const loc = locById(p.locationId);
+  const editable = canEdit(loc);
+  const isSection = p.kind === 'section';
+  const parent = !isSection && p.sectionId ? placeById(p.sectionId) : null;
+  const direct = S.locContainers.filter(c => c.placeId === p.id);
+  const directThings = S.locThings.filter(t => t.placeId === p.id);
+  let body = '';
+  if (isSection) {
+    shelvesIn(p.id).forEach(sh => {
+      const cs = S.locContainers.filter(c => c.placeId === sh.id);
+      const ts = S.locThings.filter(t => t.placeId === sh.id);
+      body += `<div class="section-label"><button class="link" onclick="openPlace('${sh.id}')">${esc(placeName(sh))}</button> · ${cs.length + ts.length}</div>`;
+      body += (cs.length || ts.length)
+        ? `<div class="ctr-list">${cs.map(c => containerCardHtml(c, { full: true })).join('')}${ts.map(t => thingCardHtml(t)).join('')}</div>`
+        : `<p class="muted small" style="margin:0 0 6px">Empty</p>`;
+    });
+    if (direct.length || directThings.length) {
+      body += `<div class="section-label">${shelvesIn(p.id).length ? 'Elsewhere in this section' : 'In this section'}</div>
+        <div class="ctr-list">${direct.map(c => containerCardHtml(c, { full: true })).join('')}${directThings.map(t => thingCardHtml(t)).join('')}</div>`;
+    }
+  } else if (direct.length || directThings.length) {
+    body = `<div class="ctr-list">${direct.map(c => containerCardHtml(c, { full: true })).join('')}${directThings.map(t => thingCardHtml(t)).join('')}</div>`;
+  }
+  if (!body) {
+    body = `<div class="card empty"><h2>Nothing here yet</h2><p class="muted" style="margin:0">${editable ? 'Tap "Place containers here", then scan the boxes that belong here.' : ''}</p></div>`;
+  }
+  return `
+  ${backLink()}
+  <div class="page-head">
+    <div class="grow">
+      <div style="margin-bottom:6px"><span class="id-pill" style="font-size:15px;background:#6B7280">${esc(p.id)}</span> <span class="muted small">${isSection ? 'Section' : 'Shelf'}</span></div>
+      <h1>${esc(placeName(p))}</h1>
+      ${parent ? `<button class="link small" onclick="openPlace('${parent.id}')">In ${esc(placeName(parent))}</button>` : ''}
+    </div>
+    ${editable ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+  </div>
+  ${editable ? `<button class="btn primary block" style="margin-bottom:14px" onclick="openPlacementScanner('${p.id}')">${ICONS.scan('#fff', 18)} Place containers here</button>` : ''}
+  ${body}`;
+}
+
+function thingView() {
+  if (!S.locThingsLoaded) return '<div class="spinner" style="margin-top:20vh"></div>';
+  const t = S.locThings.find(x => x.id === S.thingId);
+  if (!t) return backLink() + `<div class="card empty"><h2>Item not found</h2><p class="muted" style="margin:0">It may have been deleted, or moved to a location you don't have access to.</p></div>`;
+  const loc = locById(t.locationId);
+  const where = t.placeId ? placeLabel(t.placeId) : '';
+  return `
+  ${backLink()}
+  <div class="page-head">
+    <div class="grow">
+      <div style="margin-bottom:6px"><span class="id-pill" style="font-size:15px;background:var(--purple)">${esc(t.id)}</span> <span class="muted small">Loose item</span></div>
+      <h1>${esc(t.name || 'Unnamed item')}</h1>
+      ${where ? `<button class="link small" onclick="openPlace('${t.placeId}')">${ICONS.shelf('#7C3AED', 14)} ${esc(where)}</button>` : ''}
+      ${tagsHtml(t.tags)}
+    </div>
+    ${canEdit(loc) ? `<button class="btn ghost sm" onclick="editEntity()">Edit</button>` : ''}
+  </div>
+  ${t.notes ? `<div class="card" style="margin-bottom:12px"><h3>Notes</h3><p style="margin:0;white-space:pre-wrap">${esc(t.notes)}</p></div>` : ''}
+  ${photosCardHtml(t.photos || [], 'thing')}
+  ${updatedLine(t)}`;
+}
+
+window.viewPhoto = function (owner, i) {
+  const src = owner === 'container' ? S.container : S.locThings.find(x => x.id === S.thingId);
+  const ph = ((src && src.photos) || [])[i];
+  if (ph) openSheet({ type: 'photo', url: ph.url });
 };
 function photoSheet() {
   return `${sheetHead('Photo')}<img class="photo-full" src="${esc(S.sheet.url)}" alt="">`;
 }
 
 // ----- Edit / set up -----
-window.editContainer = function () {
-  const c = S.container;
-  if (!c) return;
-  S.edit = {
-    id: c.id, isNew: false, locationId: c.locationId,
-    nickname: c.nickname || '',
-    items: (c.items || []).map(i => ({ id: i.id || uidShort(), text: i.text || '', qty: i.qty == null ? '' : String(i.qty) })),
-    tags: (c.tags || []).slice(),
-    photos: (c.photos || []).slice(),
-    pending: [], removed: [], tagDraft: ''
-  };
-  if (!S.edit.items.length) S.edit.items.push(newItem());
+window.editEntity = function () {
+  let e;
+  if (S.view === 'container') {
+    const c = S.container; if (!c) return;
+    e = Object.assign(baseEdit('container', c.id, false, c.locationId), {
+      nickname: c.nickname || '', placeId: c.placeId || '',
+      items: (c.items || []).map(i => ({ id: i.id || uidShort(), text: i.text || '', qty: i.qty == null ? '' : String(i.qty) })),
+      tags: (c.tags || []).slice(), photos: (c.photos || []).slice()
+    });
+    if (!e.items.length) e.items.push(newItem());
+  } else if (S.view === 'place') {
+    const p = placeById(S.placeId); if (!p) return;
+    e = Object.assign(baseEdit('place', p.id, false, p.locationId), { placeKind: p.kind, name: p.name || '', sectionId: p.sectionId || '' });
+  } else {
+    const t = S.locThings.find(x => x.id === S.thingId); if (!t) return;
+    e = Object.assign(baseEdit('thing', t.id, false, t.locationId), {
+      name: t.name || '', notes: t.notes || '', placeId: t.placeId || '', tags: (t.tags || []).slice(), photos: (t.photos || []).slice()
+    });
+  }
+  S.edit = e;
   freshRender();
 };
+window.editContainer = window.editEntity;
 
 function knownTags() {
   const set = new Map();
-  S.locContainers.forEach(c => (c.tags || []).forEach(t => set.set(t.toLowerCase(), t)));
+  S.locContainers.concat(S.locThings).forEach(c => (c.tags || []).forEach(t => set.set(t.toLowerCase(), t)));
   return [...set.values()].sort((a, b) => a.localeCompare(b));
-}
-
-function containerEditView() {
-  return `<div id="container-edit">${editFormHtml()}</div>`;
 }
 
 function editFormHtml() {
   const e = S.edit;
+  const k = e.kind;
   const editableLocs = S.locations.filter(canEdit);
   const locOptions = editableLocs.map(l => `<option value="${l.id}" ${l.id === e.locationId ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
-  const photoTiles = e.photos.filter(ph => !e.removed.includes(ph.path)).map(ph => `
-      <div class="photo"><img src="${esc(ph.url)}" alt=""><button class="rm" title="Remove" onclick="removePhoto('${esc(ph.path)}')">✕</button></div>`).join('')
-    + e.pending.map(ph => `
-      <div class="photo"><img src="${ph.preview}" alt=""><span class="pending">New</span><button class="rm" title="Remove" onclick="removePending('${ph.key}')">✕</button></div>`).join('');
+  const isPlace = k === 'place';
+  const placeWord = isPlace ? (e.placeKind === 'section' ? 'section' : 'shelf') : (k === 'thing' ? 'item' : 'container');
+  const title = e.isNew ? (k === 'thing' ? 'Add a loose item' : 'Set up this ' + placeWord) : 'Edit ' + placeWord;
+  const pillColor = isPlace ? '#6B7280' : (k === 'thing' ? 'var(--purple)' : 'var(--text)');
+
+  let main = `
+  <div class="card" style="margin-bottom:12px">
+    <div class="field">
+      <label for="ce-loc">${e.isNew ? 'Which location is ' + (k === 'thing' ? 'it' : 'this') + ' in?' : 'Location'}</label>
+      ${isPlace && !e.isNew
+        ? `<input type="text" value="${esc((locById(e.locationId) || {}).name || '')}" disabled>`
+        : `<select id="ce-loc" onchange="editLocationChanged(this.value)">${locOptions}</select>`}
+    </div>`;
+  if (k === 'container') {
+    main += `<div class="field"><label for="ce-nick">Nickname</label>
+      <input id="ce-nick" type="text" maxlength="80" placeholder="e.g. Dani's Summer Clothes" value="${esc(e.nickname)}" oninput="S_edit('nickname', this.value)"></div>`;
+  } else if (k === 'thing') {
+    main += `<div class="field"><label for="ce-name">Name</label>
+      <input id="ce-name" type="text" maxlength="80" placeholder="e.g. Matthew's bike" value="${esc(e.name)}" oninput="S_edit('name', this.value)"></div>
+      <div class="field"><label for="ce-notes">Notes</label>
+      <textarea id="ce-notes" rows="3" maxlength="1000" placeholder="Optional" oninput="S_edit('notes', this.value)">${esc(e.notes)}</textarea></div>`;
+  } else {
+    main += `<div class="field"><label for="ce-name">Name</label>
+      <input id="ce-name" type="text" maxlength="80" placeholder="${e.placeKind === 'section' ? 'e.g. Back left corner' : 'e.g. Metal shelf by the door'}" value="${esc(e.name)}" oninput="S_edit('name', this.value)"></div>`;
+    if (e.placeKind === 'shelf') {
+      main += `<div class="field"><label for="ce-section">Section</label><select id="ce-section" onchange="S_edit('sectionId', this.value)">${sectionOptionsHtml(e.sectionId)}</select></div>`;
+    }
+  }
+  if (!isPlace) {
+    main += `<div class="field"><label for="ce-place">Shelf or section</label><select id="ce-place" onchange="S_edit('placeId', this.value)">${placeOptionsHtml(e.placeId)}</select></div>`;
+  }
+  main = main.replace(/<div class="field">(?![\s\S]*<div class="field">)/, '<div class="field" style="margin-bottom:0">') + `</div>`;
+
+  let itemsCard = '';
+  if (k === 'container') {
+    itemsCard = `
+    <div class="card" style="margin-bottom:12px">
+      <h3>What's inside</h3>
+      <p class="muted small">One item per line. Press Enter for the next one. Keep it general ("Kitchen glassware") or list specific things.</p>
+      <div id="ce-items">${e.items.map((it, i) => `
+        <div class="item-row">
+          <input type="text" id="item-${it.id}" value="${esc(it.text)}" placeholder="Item" maxlength="200" oninput="itemInput(${i}, 'text', this.value)" onkeydown="itemKey(event, ${i})">
+          <input type="number" class="qty" min="0" step="any" value="${esc(it.qty)}" placeholder="Qty" aria-label="Quantity" oninput="itemInput(${i}, 'qty', this.value)">
+          <button class="icon-btn" title="Remove" onclick="removeItem(${i})">✕</button>
+        </div>`).join('')}
+      </div>
+      <button class="btn text sm" onclick="addItem()">+ Add item</button>
+    </div>`;
+  }
+
+  let tagsPhotos = '';
+  if (!isPlace) {
+    const photoTiles = e.photos.filter(ph => !e.removed.includes(ph.path)).map(ph => `
+        <div class="photo"><img src="${esc(ph.url)}" alt=""><button class="rm" title="Remove" onclick="removePhoto('${esc(ph.path)}')">✕</button></div>`).join('')
+      + e.pending.map(ph => `
+        <div class="photo"><img src="${ph.preview}" alt=""><span class="pending">New</span><button class="rm" title="Remove" onclick="removePending('${ph.key}')">✕</button></div>`).join('');
+    tagsPhotos = `
+    <div class="card" style="margin-bottom:12px">
+      <h3>Tags</h3>
+      ${e.tags.length ? `<div class="tags" style="margin-bottom:10px">${e.tags.map((t, i) => `<span class="tag">${esc(t)}<button onclick="removeTag(${i})" aria-label="Remove tag">✕</button></span>`).join('')}</div>` : ''}
+      <div class="inline-form">
+        <input id="ce-tag" type="text" list="ce-tag-list" maxlength="40" placeholder="e.g. Christmas, Kitchenware" value="${esc(e.tagDraft)}" oninput="S_edit('tagDraft', this.value)" onkeydown="tagKey(event)">
+        <button class="btn ghost" onclick="addTag()">Add</button>
+      </div>
+      <datalist id="ce-tag-list">${knownTags().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <h3>Photos</h3>
+      <div class="photo-grid">
+        ${photoTiles}
+        <label class="add-photo">${ICONS.camera()}<span>Add photos</span><input type="file" accept="image/*" multiple onchange="addPhotos(this)"></label>
+      </div>
+    </div>`;
+  }
+
   return `
   <button class="back" onclick="cancelEdit()">‹ Cancel</button>
   <div class="page-head">
     <div class="grow">
-      <div style="margin-bottom:6px"><span class="id-pill" style="font-size:15px">${esc(e.id)}</span></div>
-      <h1>${e.isNew ? 'Set up this container' : 'Edit container'}</h1>
+      <div style="margin-bottom:6px"><span class="id-pill" style="font-size:15px;background:${pillColor}">${esc(e.id)}</span></div>
+      <h1>${esc(title)}</h1>
     </div>
   </div>
-
-  <div class="card" style="margin-bottom:12px">
-    <div class="field">
-      <label for="ce-loc">${e.isNew ? 'Which location is this in?' : 'Location'}</label>
-      <select id="ce-loc" onchange="S_edit('locationId', this.value)">${locOptions}</select>
-    </div>
-    <div class="field" style="margin-bottom:0">
-      <label for="ce-nick">Nickname</label>
-      <input id="ce-nick" type="text" maxlength="80" placeholder="e.g. Dani's Summer Clothes" value="${esc(e.nickname)}" oninput="S_edit('nickname', this.value)">
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:12px">
-    <h3>What's inside</h3>
-    <p class="muted small">One item per line. Press Enter for the next one. Keep it general ("Kitchen glassware") or list specific things.</p>
-    <div id="ce-items">${e.items.map((it, i) => `
-      <div class="item-row">
-        <input type="text" id="item-${it.id}" value="${esc(it.text)}" placeholder="Item" maxlength="200" oninput="itemInput(${i}, 'text', this.value)" onkeydown="itemKey(event, ${i})">
-        <input type="number" class="qty" min="0" step="any" value="${esc(it.qty)}" placeholder="Qty" aria-label="Quantity" oninput="itemInput(${i}, 'qty', this.value)">
-        <button class="icon-btn" title="Remove" onclick="removeItem(${i})">✕</button>
-      </div>`).join('')}
-    </div>
-    <button class="btn text sm" onclick="addItem()">+ Add item</button>
-  </div>
-
-  <div class="card" style="margin-bottom:12px">
-    <h3>Tags</h3>
-    ${e.tags.length ? `<div class="tags" style="margin-bottom:10px">${e.tags.map((t, i) => `<span class="tag">${esc(t)}<button onclick="removeTag(${i})" aria-label="Remove tag">✕</button></span>`).join('')}</div>` : ''}
-    <div class="inline-form">
-      <input id="ce-tag" type="text" list="ce-tag-list" maxlength="40" placeholder="e.g. Christmas, Kitchenware" value="${esc(e.tagDraft)}" oninput="S_edit('tagDraft', this.value)" onkeydown="tagKey(event)">
-      <button class="btn ghost" onclick="addTag()">Add</button>
-    </div>
-    <datalist id="ce-tag-list">${knownTags().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-  </div>
-
-  <div class="card" style="margin-bottom:12px">
-    <h3>Photos</h3>
-    <div class="photo-grid">
-      ${photoTiles}
-      <label class="add-photo">${ICONS.camera()}<span>Add photos</span><input type="file" accept="image/*" multiple onchange="addPhotos(this)"></label>
-    </div>
-  </div>
-
-  ${!e.isNew ? `<button class="btn danger-ghost block" onclick="confirmDeleteContainer()">Delete this container</button>` : ''}
-
+  ${main}
+  ${itemsCard}
+  ${tagsPhotos}
+  ${!e.isNew ? `<button class="btn danger-ghost block" onclick="confirmDeleteEntity()">Delete this ${placeWord}</button>` : ''}
   <div class="save-bar">
     <button class="btn ghost" onclick="cancelEdit()">Cancel</button>
-    <button class="btn primary" onclick="saveContainer(this)">${e.isNew ? 'Save container' : 'Save changes'}</button>
+    <button class="btn primary" onclick="saveEntity(this)">${e.isNew ? 'Save' : 'Save changes'}</button>
   </div>`;
 }
 
 function redrawEdit(focusId) {
-  const el = document.getElementById('container-edit');
+  const el = document.getElementById('entity-edit');
   if (!el) { freshRender(); return; }
   el.innerHTML = editFormHtml();
   if (focusId) { const f = document.getElementById(focusId); if (f) f.focus(); }
 }
 
 window.S_edit = function (key, value) { if (S.edit) S.edit[key] = value; };
+window.editLocationChanged = function (locId) {
+  if (!S.edit) return;
+  S.edit.locationId = locId;
+  S.edit.placeId = '';
+  S.edit.sectionId = '';
+  S.currentLocId = locId;
+  syncDataListeners();   // loads that location's shelves & sections
+  redrawEdit();
+};
 window.itemInput = function (i, field, value) { if (S.edit && S.edit.items[i]) S.edit.items[i][field] = value; };
 window.itemKey = function (ev, i) {
   if (ev.key === 'Enter') {
@@ -2323,7 +2623,7 @@ async function uploadPending(e) {
   const out = [];
   let failed = 0;
   for (const p of e.pending) {
-    const path = 'containers/' + e.id + '/' + Date.now() + '-' + uidShort() + '.jpg';
+    const path = KIND_COLLECTION[e.kind] + '/' + e.id + '/' + Date.now() + '-' + uidShort() + '.jpg';
     try {
       const r = sRef(storage, path);
       await uploadBytes(r, p.blob, { contentType: 'image/jpeg' });
@@ -2349,84 +2649,147 @@ window.cancelEdit = function () {
   }
 };
 
-window.saveContainer = async function (btn) {
+window.saveEntity = async function (btn) {
   const e = S.edit;
   if (!e) return;
   if (!e.locationId || !locById(e.locationId)) { toast('Choose a location.'); return; }
+  if (e.kind === 'thing' && !(e.name || '').trim()) { toast('Give the item a name.'); return; }
   if ((e.tagDraft || '').trim()) addTag();
-  const items = e.items
-    .map(i => ({ id: i.id, text: (i.text || '').trim(), qty: i.qty === '' || i.qty == null ? null : parseFloat(i.qty) }))
-    .filter(i => i.text)
-    .map(i => (i.qty == null || isNaN(i.qty)) ? { id: i.id, text: i.text } : i);
-  const nickname = (e.nickname || '').trim();
   const who = { updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() };
-
+  const created = { createdByUid: S.user.uid, createdByName: myName(), createdAt: serverTimestamp() };
+  const col = KIND_COLLECTION[e.kind];
   setBusy(btn, true, 'Saving…');
   try {
+    if (e.kind === 'place') {
+      const data = { name: (e.name || '').trim(), ...who };
+      if (e.placeKind === 'shelf') data.sectionId = e.sectionId || null;
+      if (e.isNew) {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'places', e.id), { locationId: e.locationId, kind: e.placeKind, sectionId: null, ...data, ...created });
+        batch.update(doc(db, 'stickers', e.id), { status: 'claimed', locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp() });
+        await batch.commit();
+      } else {
+        await updateDoc(doc(db, 'places', e.id), data);
+      }
+      finishSave(e, 0, () => openPlace(e.id));
+      return;
+    }
+
+    const base = e.kind === 'container'
+      ? { nickname: (e.nickname || '').trim(), items: cleanItems(e.items) }
+      : { name: (e.name || '').trim(), notes: (e.notes || '').trim() };
+    const fields = { ...base, tags: e.tags, placeId: e.placeId || null };
+
     if (e.isNew) {
       const batch = writeBatch(db);
-      batch.set(doc(db, 'containers', e.id), {
-        locationId: e.locationId, nickname, items, tags: e.tags, photos: [],
-        createdByUid: S.user.uid, createdByName: myName(), createdAt: serverTimestamp(), ...who
-      });
-      batch.update(doc(db, 'stickers', e.id), { status: 'claimed', locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp() });
+      batch.set(doc(db, col, e.id), { locationId: e.locationId, ...fields, photos: [], ...created, ...who });
+      if (e.kind === 'container') {
+        batch.update(doc(db, 'stickers', e.id), { status: 'claimed', locationId: e.locationId, claimedByUid: S.user.uid, claimedAt: serverTimestamp() });
+      }
       await batch.commit();
     }
 
     const { uploaded, failed } = await uploadPending(e);
     const photos = e.photos.filter(ph => !e.removed.includes(ph.path)).concat(uploaded);
+    const original = e.kind === 'container' ? S.container : S.locThings.find(x => x.id === e.id);
+    const moved = !e.isNew && original && original.locationId !== e.locationId;
     const batch2 = writeBatch(db);
-    const data = { nickname, items, tags: e.tags, photos, ...who };
-    const moved = !e.isNew && S.container && S.container.locationId !== e.locationId;
+    const data = { ...fields, photos, ...who };
     if (moved) {
       data.locationId = e.locationId;
-      batch2.update(doc(db, 'stickers', e.id), { locationId: e.locationId });
+      if (e.kind === 'container') batch2.update(doc(db, 'stickers', e.id), { locationId: e.locationId });
     }
-    batch2.update(doc(db, 'containers', e.id), data);
+    batch2.update(doc(db, col, e.id), data);
     await batch2.commit();
-
     e.removed.forEach(path => deleteObject(sRef(storage, path)).catch(() => {}));
-    discardPending();
-    S.edit = null;
-    if (moved || e.isNew) S.currentLocId = e.locationId;
-    try { localStorage.setItem('ws_lastLocation', e.locationId); } catch (er) {}
-    toast(failed ? 'Saved, but ' + failed + ' photo' + (failed === 1 ? '' : 's') + ' didn\'t upload.' : (e.isNew ? 'Container saved' : 'Changes saved'));
-    openContainer(e.id);
+    finishSave(e, failed, () => (e.kind === 'container' ? openContainer(e.id) : openThing(e.id)));
   } catch (err) {
-    console.error('save container', err);
+    console.error('save', err);
     toast('Could not save. Please try again.');
     setBusy(btn, false);
   }
 };
+window.saveContainer = window.saveEntity;
 
-window.confirmDeleteContainer = function () {
+function cleanItems(items) {
+  return items
+    .map(i => ({ id: i.id, text: (i.text || '').trim(), qty: i.qty === '' || i.qty == null ? null : parseFloat(i.qty) }))
+    .filter(i => i.text)
+    .map(i => (i.qty == null || isNaN(i.qty)) ? { id: i.id, text: i.text } : i);
+}
+
+function finishSave(e, failed, open) {
+  discardPending();
+  S.edit = null;
+  S.currentLocId = e.locationId;
+  try { localStorage.setItem('ws_lastLocation', e.locationId); } catch (er) {}
+  toast(failed ? 'Saved, but ' + failed + ' photo' + (failed === 1 ? '' : 's') + ' didn\'t upload.' : 'Saved');
+  open();
+}
+
+window.confirmDeleteEntity = function () {
   const e = S.edit;
-  const c = S.container;
-  if (!e || !c) return;
-  askConfirm({
-    title: 'Delete ' + esc(c.nickname || c.id) + '?',
-    message: 'This removes its item list and photos. The sticker itself stays usable: it goes back to the unused list of whoever printed it.',
-    confirmLabel: 'Delete',
-    danger: true,
-    action: async () => {
-      const locId = c.locationId;
-      await Promise.all((c.photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {})));
-      const batch = writeBatch(db);
-      batch.delete(doc(db, 'containers', c.id));
-      batch.update(doc(db, 'stickers', c.id), { status: 'unclaimed', locationId: deleteField(), claimedByUid: deleteField(), claimedAt: deleteField() });
-      await batch.commit();
-      discardPending();
-      S.edit = null; S.container = null;
-      toast('Container deleted');
-      if (locById(locId)) openLocation(locId); else goHome();
-    }
-  });
+  if (!e) return;
+  if (e.kind === 'container') {
+    const c = S.container; if (!c) return;
+    askConfirm({
+      title: 'Delete ' + esc(c.nickname || c.id) + '?',
+      message: 'This removes its item list and photos. The sticker itself stays usable: it goes back to the unused list of whoever printed it.',
+      confirmLabel: 'Delete', danger: true,
+      action: async () => {
+        await Promise.all((c.photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {})));
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'containers', c.id));
+        batch.update(doc(db, 'stickers', c.id), { status: 'unclaimed', locationId: deleteField(), claimedByUid: deleteField(), claimedAt: deleteField() });
+        await batch.commit();
+        afterDelete('Container deleted');
+      }
+    });
+  } else if (e.kind === 'thing') {
+    const t = S.locThings.find(x => x.id === e.id); if (!t) return;
+    askConfirm({
+      title: 'Delete ' + esc(t.name || t.id) + '?', message: 'This removes the item and its photos.',
+      confirmLabel: 'Delete', danger: true,
+      action: async () => {
+        await Promise.all((t.photos || []).map(ph => deleteObject(sRef(storage, ph.path)).catch(() => {})));
+        await deleteDoc(doc(db, 'things', t.id));
+        afterDelete('Item deleted');
+      }
+    });
+  } else {
+    const p = placeById(e.id); if (!p) return;
+    const word = p.kind === 'section' ? 'section' : 'shelf';
+    askConfirm({
+      title: 'Delete ' + esc(placeName(p)) + '?',
+      message: `Anything on this ${word} stays in the location but won't be on a ${word} anymore.${p.kind === 'section' ? ' Shelves in it stay too, just not in a section.' : ''} The sticker goes back to being unused.`,
+      confirmLabel: 'Delete', danger: true,
+      action: async () => {
+        const batch = writeBatch(db);
+        S.locContainers.filter(c => c.placeId === p.id).forEach(c => batch.update(doc(db, 'containers', c.id), { placeId: null }));
+        S.locThings.filter(t => t.placeId === p.id).forEach(t => batch.update(doc(db, 'things', t.id), { placeId: null }));
+        if (p.kind === 'section') shelvesIn(p.id).forEach(sh => batch.update(doc(db, 'places', sh.id), { sectionId: null }));
+        batch.delete(doc(db, 'places', p.id));
+        batch.update(doc(db, 'stickers', p.id), { status: 'unclaimed', locationId: deleteField(), claimedByUid: deleteField(), claimedAt: deleteField() });
+        await batch.commit();
+        afterDelete(word[0].toUpperCase() + word.slice(1) + ' deleted');
+      }
+    });
+  }
 };
+window.confirmDeleteContainer = window.confirmDeleteEntity;
 
-// ----- In-app scanner -----
+function afterDelete(msg) {
+  discardPending();
+  S.edit = null; S.container = null;
+  toast(msg);
+  if (S.currentLocId && locById(S.currentLocId)) openLocation(S.currentLocId); else goHome();
+}
+
+// ----- Scanner (open a sticker, or placement mode) -----
 let scanStream = null;
 let scanTimer = null;
 let scanPaused = false;
+let lastScan = { id: null, at: 0 };
 
 window.openScanner = function () {
   if (!S.user) return;
@@ -2434,8 +2797,24 @@ window.openScanner = function () {
   renderSheet();
   startScanner();
 };
+window.openPlacementScanner = function (placeId) {
+  S.sheet = { type: 'scanner', mode: 'place', placeId, log: [] };
+  renderSheet();
+  startScanner();
+};
 
 function scannerSheet() {
+  const sh = S.sheet;
+  if (sh.mode === 'place') {
+    const p = placeById(sh.placeId);
+    return `
+    ${sheetHead('Place containers')}
+    <p class="muted small" style="margin-top:-6px">Scanning boxes onto <b>${esc(p ? placeLabel(p.id) : '')}</b></p>
+    <div class="scan-wrap"><video id="scan-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
+    <p id="scan-msg" class="muted small center">Scan each container that belongs here.</p>
+    <div id="scan-log">${placementLogHtml()}</div>
+    <button class="btn primary block" style="margin-top:10px" onclick="closeSheet()">Done</button>`;
+  }
   return `
   ${sheetHead('Scan a sticker')}
   <div class="scan-wrap"><video id="scan-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
@@ -2447,17 +2826,29 @@ function scannerSheet() {
   </form>`;
 }
 
+function placementLogHtml() {
+  const log = (S.sheet && S.sheet.log) || [];
+  if (!log.length) return '';
+  return `<div class="section-label">This session</div>` + log.slice().reverse().map(l =>
+    `<div class="row"><span class="id-pill">${esc(l.id)}</span><div class="who"><div class="n">${esc(l.name)}</div><div class="e">${esc(l.msg)}</div></div><span class="badge ${l.ok ? 'editor' : 'pending'}">${l.ok ? 'Placed' : 'Skipped'}</span></div>`).join('');
+}
+
+function setScanMsg(text) {
+  const m = document.getElementById('scan-msg');
+  if (m) m.textContent = text;
+}
+
 async function startScanner() {
-  const msg = () => document.getElementById('scan-msg');
+  stopScanner();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    if (msg()) msg().textContent = 'This browser can\'t use the camera here. Type the ID instead, or scan with your phone\'s camera app.';
+    setScanMsg('This browser can\'t use the camera here. Type the ID instead, or scan with your phone\'s camera app.');
     return;
   }
   try {
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
   } catch (err) {
     console.warn('camera', err);
-    if (msg()) msg().textContent = 'Camera access was blocked. Allow camera access for this site, or type the ID below.';
+    setScanMsg('Camera access was blocked. Allow camera access for this site and try again.');
     return;
   }
   const video = document.getElementById('scan-video');
@@ -2476,7 +2867,7 @@ async function startScanner() {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const code = window.jsQR ? jsQR(img.data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' }) : null;
-      if (code && code.data) { handleScanText(code.data); }
+      if (code && code.data) handleScanText(code.data);
     }
     scanTimer = setTimeout(tick, 150);
   };
@@ -2488,22 +2879,58 @@ function stopScanner() {
   if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
 }
 
-function handleScanText(text) {
+function extractId(text) {
   let id = null;
-  try {
-    const u = new URL(text);
-    id = u.searchParams.get('s');
-  } catch (e) {}
+  try { id = new URL(text).searchParams.get('s'); } catch (e) {}
   if (!id) { const m = String(text).toUpperCase().match(/\b(C|SH|SE)-[2-9A-HJKMNP-Z]{4}\b/); if (m) id = m[0]; }
-  if (id && ID_RE.test(id.toUpperCase())) {
-    if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
-    openSticker(id);
+  id = id ? id.toUpperCase() : null;
+  return id && ID_RE.test(id) ? id : null;
+}
+
+function handleScanText(text) {
+  const id = extractId(text);
+  if (!id) {
+    scanPaused = true;
+    setScanMsg('That QR code isn\'t a WellStored sticker.');
+    setTimeout(() => { scanPaused = false; setScanMsg(S.sheet && S.sheet.mode === 'place' ? 'Scan each container that belongs here.' : 'Point your camera at a WellStored QR code.'); }, 1500);
     return;
   }
+  if (S.sheet && S.sheet.mode === 'place') { placementScanned(id); return; }
+  if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
+  openSticker(id);
+}
+
+async function placementScanned(id) {
+  const now = Date.now();
+  if (lastScan.id === id && now - lastScan.at < 3000) return;   // same box still in view
+  lastScan = { id, at: now };
+  const sh = S.sheet;
+  const p = placeById(sh.placeId);
+  const log = entry => { sh.log.push(entry); const el = document.getElementById('scan-log'); if (el) el.innerHTML = placementLogHtml(); };
+  if (!id.startsWith('C-')) { log({ id, name: 'Not a container', msg: 'Only container stickers can be placed.', ok: false }); return; }
   scanPaused = true;
-  const m = document.getElementById('scan-msg');
-  if (m) m.textContent = 'That QR code isn\'t a WellStored sticker.';
-  setTimeout(() => { scanPaused = false; const m2 = document.getElementById('scan-msg'); if (m2) m2.textContent = 'Point your camera at a WellStored QR code.'; }, 1500);
+  try {
+    const c = S.locContainers.find(x => x.id === id);
+    if (!c) {
+      let msg = 'This container is in a different location.';
+      try {
+        const st = await getDoc(doc(db, 'stickers', id));
+        if (st.exists() && st.data().status === 'unclaimed') msg = 'Not set up yet. Scan it from the Scan tab first.';
+        else if (!st.exists()) msg = 'Sticker not found.';
+      } catch (e) {}
+      log({ id, name: 'Skipped', msg, ok: false });
+    } else if (c.placeId === p.id) {
+      log({ id, name: c.nickname || 'Unnamed container', msg: 'Already here', ok: true });
+    } else {
+      await updateDoc(doc(db, 'containers', id), { placeId: p.id, updatedAt: serverTimestamp(), updatedByUid: S.user.uid, updatedByName: myName() });
+      if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
+      log({ id, name: c.nickname || 'Unnamed container', msg: c.placeId ? 'Moved from ' + placeLabel(c.placeId) : 'Placed', ok: true });
+    }
+  } catch (err) {
+    console.error('place', err);
+    log({ id, name: 'Error', msg: 'Couldn\'t save. Try again.', ok: false });
+  }
+  setTimeout(() => { scanPaused = false; }, 600);
 }
 
 document.addEventListener('keydown', e => {
