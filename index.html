@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style id="page-style"></style>
 <style>
   :root {
     --bg: #F8F6F0; --card: #FFFFFF; --green: #4CAF50; --green-dark: #3D8F41; --green-soft: #E8F5E9;
@@ -146,6 +148,43 @@
   #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); z-index: 60; background: var(--text); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s ease; max-width: calc(100vw - 32px); }
   #toast.show { opacity: 1; }
 
+  /* Stickers */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font-family: 'Nunito'; font-weight: 800; font-size: 15px; border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 8px 12px; color: var(--text); }
+  .chip.on { background: var(--green-soft); border-color: var(--green); color: var(--green-dark); }
+  .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .group-head h3 { margin: 0; flex: 1; }
+  .action-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .action-bar .count { flex: 1; font-family: 'Nunito'; font-weight: 800; }
+  .seg { display: flex; background: #EFEBE3; border-radius: 10px; padding: 4px; gap: 4px; }
+  .seg label { flex: 1; margin: 0; text-align: center; padding: 9px 6px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg input:checked + span { color: var(--text); }
+  .seg label:has(input:checked) { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.06); color: var(--text); }
+  .print-layout { display: grid; gap: 14px; align-items: start; }
+  .pv-wrap { position: relative; margin: 0 auto 14px; box-shadow: 0 1px 8px rgba(0,0,0,.14); overflow: hidden; background: #fff; }
+  .pv-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  input[type=number] { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--r-input); background: #fff; font: inherit; color: var(--text); }
+
+  /* Printed labels (shared by preview and print) */
+  .print-page { position: relative; overflow: hidden; background: #fff; }
+  .lbl { position: absolute; box-sizing: border-box; color: #000; font-family: 'Nunito', Arial, sans-serif; }
+  .lbl.cut { outline: 1px dashed #9CA3AF; outline-offset: 0; }
+  .lbl svg { display: block; width: 100%; height: 100%; }
+  .lbl-id { font-weight: 900; line-height: 1; white-space: nowrap; letter-spacing: .02em; color: #000; }
+  .lbl-box { border: 3px solid #000; border-radius: .08in; box-sizing: border-box; }
+  #print-root { display: none; }
+  @media print {
+    html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+    body > *:not(#print-root) { display: none !important; }
+    #print-root { display: block; }
+    .print-page { break-after: page; page-break-after: always; }
+    .print-page:last-child { break-after: auto; page-break-after: auto; }
+    .lbl.cut { outline-color: #9CA3AF; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+
   .spinner { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; margin: 40vh auto 0; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -154,6 +193,7 @@
     .tabbar { display: none; }
     .main { padding-bottom: 48px; }
     .loc-grid { grid-template-columns: 1fr 1fr; }
+    .print-layout { grid-template-columns: 320px 1fr; }
     .sheet { left: 50%; top: 50%; bottom: auto; right: auto; width: 520px; max-height: 86vh; border-radius: var(--r-modal); transform: translate(-50%, -50%); padding: 22px 26px 26px; animation: pop .2s ease; }
     .sheet-handle { display: none; }
     #toast { bottom: 24px; }
@@ -164,6 +204,7 @@
 <div id="app"><div class="spinner"></div></div>
 <div id="sheet-root"></div>
 <div id="toast"></div>
+<div id="print-root"></div>
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
@@ -173,7 +214,7 @@ import {
   applyActionCode, verifyPasswordResetCode, confirmPasswordReset
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
-  getFirestore, doc, setDoc, updateDoc, addDoc, getDocs, collection, query, where,
+  getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, getDocs, collection, query, where,
   onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, deleteField
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -187,6 +228,7 @@ const FIREBASE_CONFIG = {
   appId: "1:785064494537:web:00319ca68a3b3193629418"
 };
 const WORKER_URL = 'https://wellstored-worker.matt-zmud.workers.dev';
+const APP_URL = 'https://stored.wellreadco.app';   // used in sticker QR codes
 // ======================================================================
 
 const fbApp = initializeApp(FIREBASE_CONFIG);
@@ -204,6 +246,11 @@ const S = {
   authBusy: false,
   resetSent: false,
   inviteParam: params.get('invite'),
+  scanParam: params.get('s'),
+  stickers: [],
+  stickersLoaded: false,
+  selectedStickers: new Set(),
+  print: { ids: [], format: (() => { try { return localStorage.getItem('ws_print_format') || 'dymo4x6'; } catch (e) { return 'dymo4x6'; } })(), skip: 0 },
   inviteInfo: null,
   action: (params.get('mode') && params.get('oobCode')) ? { mode: params.get('mode'), code: params.get('oobCode'), state: 'working' } : null,
   pendingName: '',
@@ -270,6 +317,7 @@ const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="t
 const ICONS = {
   box: (c = '#fff', s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>`,
   warehouse: (c = '#3D8F41', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>`,
+  qr: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4M20 17v3"/></svg>`,
   user: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>`,
   people: (c = '#7C3AED', s = 30) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M16 14.6c3 .2 5.5 2 5.5 5.4"/></svg>`
 };
@@ -311,6 +359,15 @@ function startListeners() {
     render();
   }, err => { console.error('locations listener', err); toast('Could not load your locations.'); }));
 
+  unsubs.push(onSnapshot(query(collection(db, 'stickers'), where('createdByUid', '==', uid), where('status', '==', 'unclaimed')), snap => {
+    const t = s => (s.createdAt && s.createdAt.toMillis) ? s.createdAt.toMillis() : Date.now();
+    S.stickers = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (t(b) - t(a)) || a.id.localeCompare(b.id));
+    S.stickersLoaded = true;
+    [...S.selectedStickers].forEach(id => { if (!S.stickers.find(s => s.id === id)) S.selectedStickers.delete(id); });
+    if (S.view === 'stickers') render();
+  }, err => console.error('stickers listener', err)));
+
   unsubs.push(onSnapshot(query(collection(db, 'invites'), where('email', '==', myEmail()), where('status', '==', 'pending')), snap => {
     S.myInvites = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     // Already a member (e.g. invited twice)? Quietly decline the extra invite.
@@ -335,12 +392,13 @@ onAuthStateChanged(auth, async user => {
     return;
   }
   // Signed in: tidy invite/signup params out of the address bar (keep email-action params until handled)
-  if (!S.action && (params.get('invite') || params.get('signup'))) {
+  if (!S.action && (params.get('invite') || params.get('signup') || params.get('s'))) {
     try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
   }
   try { await ensureUserDocs(user); } catch (e) { console.error('ensureUserDocs', e); }
   startListeners();
   render();
+  handleStickerParam();
 });
 
 // ===================== Invite link info (prefills the email field) =====================
@@ -535,6 +593,10 @@ window.goHome = function () {
   S.view = 'home'; S.currentLocId = null;
   render(); window.scrollTo(0, 0);
 };
+window.goStickers = function () {
+  S.view = 'stickers';
+  render(); window.scrollTo(0, 0);
+};
 window.goProfile = function () {
   S.view = 'profile';
   render(); window.scrollTo(0, 0);
@@ -552,36 +614,50 @@ function render() {
   if (S.booting) { app.innerHTML = '<div class="spinner"></div>'; return; }
   if (!S.user) { app.innerHTML = authView(); return; }
 
+  // The print screen has its own inputs; don't rebuild it on background data changes.
+  if (S.view === 'print' && document.getElementById('print-view')) { refreshSheetLive(); return; }
+
   let body;
   if (!S.locationsLoaded) body = '<div class="spinner" style="margin-top:20vh"></div>';
   else if (S.view === 'profile') body = profileView();
+  else if (S.view === 'stickers') body = stickersView();
+  else if (S.view === 'print') body = printView();
   else if (S.view === 'location' && currentLoc()) body = locationView();
   else if (S.view === 'location' && S.justJoinedId) body = '<div class="spinner" style="margin-top:20vh"></div>';
   else if (S.locations.length === 0) body = onboardingView();
   else body = homeView();
 
   app.innerHTML = headerView() + `<main class="main">${body}</main>` + tabBarView();
+  if (S.view === 'print') renderPrintPreview();
   refreshSheetLive();
 }
 
+function navState() {
+  if (S.view === 'profile') return 'profile';
+  if (S.view === 'stickers' || S.view === 'print') return 'stickers';
+  return 'home';
+}
+
 function headerView() {
-  const homeActive = S.view !== 'profile';
+  const nav = navState();
   return `
   <header class="header"><div class="header-inner">
     <a class="brand" onclick="goHome()"><span class="brand-mark">${ICONS.box()}</span><span>Well<b>Stored</b></span></a>
     <nav class="header-nav">
-      <button class="${homeActive ? 'active' : ''}" onclick="goHome()">Locations</button>
-      <button class="${!homeActive ? 'active' : ''}" onclick="goProfile()">Profile</button>
+      <button class="${nav === 'home' ? 'active' : ''}" onclick="goHome()">Locations</button>
+      <button class="${nav === 'stickers' ? 'active' : ''}" onclick="goStickers()">Stickers</button>
+      <button class="${nav === 'profile' ? 'active' : ''}" onclick="goProfile()">Profile</button>
     </nav>
   </div></header>`;
 }
 
 function tabBarView() {
-  const homeActive = S.view !== 'profile';
+  const nav = navState();
   return `
   <nav class="tabbar">
-    <button class="tab ${homeActive ? 'active' : ''}" onclick="goHome()">${ICONS.warehouse('currentColor')}Locations</button>
-    <button class="tab ${!homeActive ? 'active' : ''}" onclick="goProfile()">${ICONS.user()}Profile</button>
+    <button class="tab ${nav === 'home' ? 'active' : ''}" onclick="goHome()">${ICONS.warehouse('currentColor')}Locations</button>
+    <button class="tab ${nav === 'stickers' ? 'active' : ''}" onclick="goStickers()">${ICONS.qr()}Stickers</button>
+    <button class="tab ${nav === 'profile' ? 'active' : ''}" onclick="goProfile()">${ICONS.user()}Profile</button>
   </nav>`;
 }
 
@@ -704,7 +780,8 @@ function locationView() {
   <div class="card empty">
     <div class="big-icon">${ICONS.box('#3D8F41', 36)}</div>
     <h2>No containers yet</h2>
-    <p class="muted" style="margin:0">Printing stickers and scanning boxes come in the next update.</p>
+    <p class="muted">Start by printing stickers for your boxes, shelves and sections. Setting them up by scanning comes in the next update.</p>
+    <button class="btn primary" onclick="goStickers()">Go to stickers</button>
   </div>`;
 }
 
@@ -760,6 +837,8 @@ function sheetBody() {
   if (t === 'invite') return inviteSheet();
   if (t === 'confirm') return confirmSheet();
   if (t === 'editName') return editNameSheet();
+  if (t === 'createStickers') return createStickersSheet();
+  if (t === 'stickerInfo') return stickerInfoSheet();
   return '';
 }
 
@@ -1279,6 +1358,391 @@ window.saveName = async function (e) {
     setBusy(btn, false);
   }
 };
+
+// ===================== Stickers =====================
+const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';   // no 0/O, 1/I/L
+const STICKER_TYPES = {
+  container: { prefix: 'C', label: 'Container', plural: 'Containers' },
+  shelf: { prefix: 'SH', label: 'Shelf', plural: 'Shelves' },
+  section: { prefix: 'SE', label: 'Section', plural: 'Sections' }
+};
+const stickerUrl = id => APP_URL + '/?s=' + id;
+
+function randCode(n) {
+  const a = new Uint32Array(n);
+  crypto.getRandomValues(a);
+  return Array.from(a, x => CODE_ALPHABET[x % CODE_ALPHABET.length]).join('');
+}
+
+// Picks IDs that don't exist yet anywhere in the app.
+async function reserveIds(prefix, qty) {
+  const out = new Set();
+  for (let attempt = 0; attempt < 6 && out.size < qty; attempt++) {
+    const cands = [];
+    while (cands.length < qty - out.size) {
+      const id = prefix + '-' + randCode(4);
+      if (!out.has(id) && !cands.includes(id)) cands.push(id);
+    }
+    const snaps = await Promise.all(cands.map(id => getDoc(doc(db, 'stickers', id))));
+    snaps.forEach((snap, i) => { if (!snap.exists()) out.add(cands[i]); });
+  }
+  if (out.size < qty) throw new Error('Could not reserve sticker IDs');
+  return [...out].sort();
+}
+
+function stickersView() {
+  const sel = S.selectedStickers.size;
+  const head = `
+  <div class="page-head">
+    <div class="grow"><h1>Stickers</h1><p class="muted" style="margin:0">Unused stickers work in any location. They leave this list once they're scanned and set up.</p></div>
+    <button class="btn primary sm" onclick="openCreateStickers()">+ Create</button>
+  </div>`;
+  if (!S.stickersLoaded) return head + '<div class="spinner" style="margin-top:10vh"></div>';
+  if (!S.stickers.length) {
+    return head + `
+    <div class="card empty">
+      <div class="big-icon">${ICONS.qr('#3D8F41', 36)}</div>
+      <h2>No unused stickers</h2>
+      <p class="muted">Create a batch of stickers for your containers, shelves or sections, then print them.</p>
+      <button class="btn primary" onclick="openCreateStickers()">Create stickers</button>
+    </div>`;
+  }
+  const bar = `
+  <div class="card action-bar">
+    <span class="count">${sel ? sel + ' selected' : 'Tap stickers to select them'}</span>
+    ${sel ? `<button class="btn text sm" onclick="clearStickerSelection()">Clear</button>
+    <button class="btn danger-ghost sm" onclick="confirmDeleteStickers()">Delete</button>
+    <button class="btn primary sm" onclick="printSelected()">Print ${sel}</button>` : ''}
+  </div>`;
+  const groups = Object.keys(STICKER_TYPES).map(type => {
+    const list = S.stickers.filter(s => s.type === type);
+    if (!list.length) return '';
+    const allOn = list.every(s => S.selectedStickers.has(s.id));
+    return `
+    <div class="card" style="margin-bottom:12px">
+      <div class="group-head">
+        <h3>${STICKER_TYPES[type].plural} <span class="muted" style="font-weight:700">· ${list.length}</span></h3>
+        <button class="link small" onclick="selectStickerGroup('${type}', ${allOn ? 'false' : 'true'})">${allOn ? 'Clear all' : 'Select all'}</button>
+      </div>
+      <div class="chips">${list.map(s => `<button class="chip ${S.selectedStickers.has(s.id) ? 'on' : ''}" onclick="toggleSticker('${s.id}')">${esc(s.id)}</button>`).join('')}</div>
+    </div>`;
+  }).join('');
+  return head + bar + groups;
+}
+
+window.toggleSticker = function (id) {
+  if (S.selectedStickers.has(id)) S.selectedStickers.delete(id); else S.selectedStickers.add(id);
+  render();
+};
+window.selectStickerGroup = function (type, on) {
+  S.stickers.filter(s => s.type === type).forEach(s => { if (on) S.selectedStickers.add(s.id); else S.selectedStickers.delete(s.id); });
+  render();
+};
+window.clearStickerSelection = function () { S.selectedStickers.clear(); render(); };
+window.printSelected = function () { openPrint([...S.selectedStickers]); };
+
+window.confirmDeleteStickers = function () {
+  const ids = [...S.selectedStickers];
+  askConfirm({
+    title: 'Delete ' + ids.length + ' sticker' + (ids.length === 1 ? '' : 's') + '?',
+    message: 'Use this for stickers you threw away or never printed. If any of them are already stuck on something, they won\'t work anymore.',
+    confirmLabel: 'Delete',
+    danger: true,
+    action: async () => {
+      for (let i = 0; i < ids.length; i += 400) {
+        const batch = writeBatch(db);
+        ids.slice(i, i + 400).forEach(id => batch.delete(doc(db, 'stickers', id)));
+        await batch.commit();
+      }
+      S.selectedStickers.clear();
+      toast('Deleted');
+      render();
+    }
+  });
+};
+
+// ----- Create -----
+window.openCreateStickers = function () { openSheet({ type: 'createStickers' }); };
+
+function createStickersSheet() {
+  const opt = (v, l, checked) => `<label><input type="radio" name="stype" value="${v}" ${checked ? 'checked' : ''}><span>${l}</span></label>`;
+  return `
+  ${sheetHead('Create stickers')}
+  <form onsubmit="createStickers(event)">
+    <div class="field">
+      <label>Sticker type</label>
+      <div class="seg">${opt('container', 'Containers', true)}${opt('shelf', 'Shelves', false)}${opt('section', 'Sections', false)}</div>
+    </div>
+    <div class="field">
+      <label for="cs-qty">How many?</label>
+      <input id="cs-qty" name="qty" type="number" min="1" max="100" step="1" value="10" required>
+    </div>
+    <p class="muted small">Make a few extra. Leftovers stay here and work in any location later.</p>
+    <button class="btn primary block" type="submit">Create and print</button>
+  </form>`;
+}
+
+window.createStickers = async function (e) {
+  e.preventDefault();
+  const f = e.target;
+  const type = f.stype.value;
+  const qty = Math.round(parseFloat(f.qty.value));
+  if (!STICKER_TYPES[type]) return;
+  if (!(qty >= 1 && qty <= 100)) { toast('Choose between 1 and 100.'); return; }
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Creating…');
+  try {
+    const ids = await reserveIds(STICKER_TYPES[type].prefix, qty);
+    const batchId = doc(collection(db, 'stickers')).id;
+    const batch = writeBatch(db);
+    ids.forEach(id => batch.set(doc(db, 'stickers', id), {
+      type,
+      status: 'unclaimed',
+      createdByUid: S.user.uid,
+      createdByName: myName(),
+      createdAt: serverTimestamp(),
+      batchId
+    }));
+    await batch.commit();
+    closeSheet();
+    toast(qty + ' sticker' + (qty === 1 ? '' : 's') + ' created');
+    openPrint(ids);
+  } catch (err) {
+    console.error(err);
+    toast('Could not create stickers. Please try again.');
+    setBusy(btn, false);
+  }
+};
+
+// ----- Print formats (inches) -----
+const FORMATS = {
+  dymo4x6: {
+    name: '4×6 thermal label (Dymo LabelWriter 4XL)',
+    page: { w: 4, h: 6 }, layout: 'stack', sheet: false,
+    tip: 'In the print dialog, choose your LabelWriter 4XL with paper size 4×6 (1744907), margins None, and scale 100%. One sticker prints per label.'
+  },
+  avery5163: {
+    name: 'Avery 5163 / 8163 · 2"×4" · 10 per sheet',
+    page: { w: 8.5, h: 11 }, layout: 'side', sheet: true,
+    grid: { cols: 2, rows: 5, w: 4, h: 2, left: 0.15625, top: 0.5, dx: 4.1875, dy: 2 },
+    tip: 'Print at 100% ("Actual size", not "Fit to page"). Try one plain-paper test first and hold it behind a label sheet to check alignment. Use Nudge to adjust.'
+  },
+  avery5164: {
+    name: 'Avery 5164 / 8164 · 3⅓"×4" · 6 per sheet',
+    page: { w: 8.5, h: 11 }, layout: 'side', sheet: true,
+    grid: { cols: 2, rows: 3, w: 4, h: 3.333, left: 0.15625, top: 0.5, dx: 4.1875, dy: 3.333 },
+    tip: 'Print at 100% ("Actual size", not "Fit to page"). Try one plain-paper test first and hold it behind a label sheet to check alignment. Use Nudge to adjust.'
+  },
+  avery5160: {
+    name: 'Avery 5160 / 8160 · 1"×2⅝" · 30 per sheet',
+    page: { w: 8.5, h: 11 }, layout: 'side', sheet: true,
+    grid: { cols: 3, rows: 10, w: 2.625, h: 1, left: 0.1875, top: 0.5, dx: 2.75, dy: 1 },
+    tip: 'These are small: good for bins and shelves, but the write-in box only fits a short name. Print at 100% ("Actual size") and use Nudge if they land off-center.'
+  },
+  plain: {
+    name: 'Plain paper · 8 per page, cut out',
+    page: { w: 8.5, h: 11 }, layout: 'side', sheet: true, cut: true,
+    grid: { cols: 2, rows: 4, w: 3.75, h: 2.5, left: 0.5, top: 0.5, dx: 3.75, dy: 2.5 },
+    tip: 'Print at 100%, cut along the dashed lines, and tape them on. Clear packing tape over the top keeps them readable.'
+  }
+};
+
+function getNudge(fmtKey) {
+  try {
+    const v = JSON.parse(localStorage.getItem('ws_nudge_' + fmtKey) || '{}');
+    return { x: parseFloat(v.x) || 0, y: parseFloat(v.y) || 0 };
+  } catch (e) { return { x: 0, y: 0 }; }
+}
+
+window.openPrint = function (ids) {
+  S.print.ids = ids.slice().sort();
+  S.print.skip = 0;
+  if (!FORMATS[S.print.format]) S.print.format = 'dymo4x6';
+  S.view = 'print';
+  const app = document.getElementById('app');
+  app.innerHTML = '';   // force a fresh print screen
+  render(); window.scrollTo(0, 0);
+};
+
+function printView() {
+  const fmt = FORMATS[S.print.format];
+  const n = S.print.ids.length;
+  const nudge = getNudge(S.print.format);
+  const options = Object.entries(FORMATS).map(([k, f]) => `<option value="${k}" ${k === S.print.format ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
+  const per = fmt.grid ? fmt.grid.cols * fmt.grid.rows : 1;
+  return `
+  <div id="print-view">
+    <button class="back" onclick="goStickers()">‹ Stickers</button>
+    <div class="page-head">
+      <div class="grow"><h1>Print stickers</h1><p class="muted" style="margin:0">${n} sticker${n === 1 ? '' : 's'}: ${esc(S.print.ids.slice(0, 6).join(', '))}${n > 6 ? '…' : ''}</p></div>
+      <button class="btn primary" onclick="doPrint()" ${n ? '' : 'disabled'}>Print</button>
+    </div>
+    <div class="print-layout">
+      <div class="card">
+        <div class="field">
+          <label for="pf-format">Format</label>
+          <select id="pf-format" onchange="setPrintFormat(this.value)">${options}</select>
+        </div>
+        ${fmt.sheet ? `
+        <div class="field">
+          <label for="pf-skip">Skip labels already used on this sheet</label>
+          <input id="pf-skip" type="number" min="0" max="${per - 1}" step="1" value="${S.print.skip}" oninput="setPrintSkip(this.value)">
+        </div>
+        <label>Nudge (inches)</label>
+        <div class="two-col field">
+          <input type="number" step="0.01" value="${nudge.x}" oninput="setNudge('x', this.value)" aria-label="Move right">
+          <input type="number" step="0.01" value="${nudge.y}" oninput="setNudge('y', this.value)" aria-label="Move down">
+        </div>
+        <p class="muted small" style="margin-top:-8px">Left box moves right, right box moves down (use negative numbers for left/up). Saved for this format.</p>` : ''}
+        <p class="muted small" style="margin:0">${esc(fmt.tip)}</p>
+      </div>
+      <div class="card"><div id="print-preview"></div></div>
+    </div>
+  </div>`;
+}
+
+window.setPrintFormat = function (v) {
+  if (!FORMATS[v]) return;
+  S.print.format = v;
+  S.print.skip = 0;
+  try { localStorage.setItem('ws_print_format', v); } catch (e) {}
+  const pv = document.getElementById('print-view');
+  if (pv) pv.outerHTML = printView();
+  renderPrintPreview();
+};
+window.setPrintSkip = function (v) {
+  S.print.skip = Math.max(0, Math.round(parseFloat(v) || 0));
+  renderPrintPreview();
+};
+window.setNudge = function (axis, v) {
+  const n = getNudge(S.print.format);
+  n[axis] = parseFloat(v) || 0;
+  try { localStorage.setItem('ws_nudge_' + S.print.format, JSON.stringify(n)); } catch (e) {}
+  renderPrintPreview();
+};
+
+// ----- Label drawing -----
+function qrSvg(text) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + c + ',' + r + 'h1v1h-1z';
+  return `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+function labelHtml(id, x, y, w, h, layout, cut) {
+  const qr = qrSvg(stickerUrl(id));
+  const pos = `left:${x}in;top:${y}in;width:${w}in;height:${h}in`;
+  if (layout === 'stack') {
+    const pad = 0.25;
+    const qrSize = Math.min(w - 2 * pad, h * 0.44);
+    const idPt = Math.min(60, ((w - 2 * pad) / (id.length * 0.7)) * 72);
+    return `
+    <div class="lbl" style="${pos};padding:${pad}in;display:flex;flex-direction:column;align-items:center">
+      <div style="width:${qrSize}in;height:${qrSize}in;flex-shrink:0">${qr}</div>
+      <div class="lbl-id" style="font-size:${idPt.toFixed(1)}pt;margin:.1in 0 .14in">${esc(id)}</div>
+      <div class="lbl-box" style="flex:1;width:100%"></div>
+    </div>`;
+  }
+  // side: QR left; right half split top (ID) / bottom (write-in box)
+  const p = Math.min(0.14, h * 0.09);
+  const q = h - 2 * p;
+  const rx = p + q + p;
+  const rw = w - rx - p;
+  const rh = h - 2 * p;
+  const gap = p * 0.4;
+  const idPt = Math.max(8, Math.min((rh / 2) * 0.72, rw / (id.length * 0.7)) * 72);
+  const border = h < 1.5 ? 1.5 : 2.5;
+  return `
+  <div class="lbl ${cut ? 'cut' : ''}" style="${pos}">
+    <div style="position:absolute;left:${p}in;top:${p}in;width:${q}in;height:${q}in">${qr}</div>
+    <div style="position:absolute;left:${rx}in;top:${p}in;width:${rw}in;height:${rh / 2 - gap / 2}in;display:flex;align-items:center;justify-content:center">
+      <span class="lbl-id" style="font-size:${idPt.toFixed(1)}pt">${esc(id)}</span>
+    </div>
+    <div class="lbl-box" style="position:absolute;left:${rx}in;top:${p + rh / 2 + gap / 2}in;width:${rw}in;height:${rh / 2 - gap / 2}in;border-width:${border}px"></div>
+  </div>`;
+}
+
+function buildPages(fmtKey) {
+  const fmt = FORMATS[fmtKey];
+  const ids = S.print.ids;
+  const pageOpen = `<div class="print-page" style="width:${fmt.page.w}in;height:${fmt.page.h}in">`;
+  if (!fmt.grid) return ids.map(id => pageOpen + labelHtml(id, 0, 0, fmt.page.w, fmt.page.h, fmt.layout, false) + '</div>');
+  const g = fmt.grid;
+  const per = g.cols * g.rows;
+  const nudge = getNudge(fmtKey);
+  const skip = Math.min(Math.max(0, S.print.skip || 0), per - 1);
+  const slots = Array(skip).fill(null).concat(ids);
+  const pages = [];
+  for (let p = 0; p < slots.length; p += per) {
+    let inner = '';
+    slots.slice(p, p + per).forEach((id, i) => {
+      if (!id) return;
+      const c = i % g.cols, r = Math.floor(i / g.cols);
+      inner += labelHtml(id, g.left + c * g.dx + nudge.x, g.top + r * g.dy + nudge.y, g.w, g.h, fmt.layout, fmt.cut);
+    });
+    pages.push(pageOpen + inner + '</div>');
+  }
+  return pages;
+}
+
+function renderPrintPreview() {
+  const el = document.getElementById('print-preview');
+  if (!el) return;
+  const fmt = FORMATS[S.print.format];
+  const pages = buildPages(S.print.format);
+  const pxW = fmt.page.w * 96, pxH = fmt.page.h * 96;
+  const avail = Math.max(200, el.clientWidth || 320);
+  const scale = Math.min(fmt.grid ? 0.75 : 0.9, avail / pxW);
+  const shown = pages.slice(0, 6);
+  el.innerHTML = `<p class="muted small" style="margin:0 0 10px">${pages.length} ${pages.length === 1 ? 'page' : 'pages'}${pages.length > shown.length ? ` · previewing the first ${shown.length}` : ''}</p>` +
+    shown.map(pg => `<div class="pv-wrap" style="width:${pxW * scale}px;height:${pxH * scale}px"><div class="pv-scale" style="transform:scale(${scale})">${pg}</div></div>`).join('');
+}
+
+window.doPrint = function () {
+  const fmt = FORMATS[S.print.format];
+  document.getElementById('page-style').textContent = `@page { size: ${fmt.page.w}in ${fmt.page.h}in; margin: 0; }`;
+  document.getElementById('print-root').innerHTML = buildPages(S.print.format).join('');
+  setTimeout(() => window.print(), 60);
+};
+window.addEventListener('afterprint', () => {
+  document.getElementById('print-root').innerHTML = '';
+});
+
+// ----- Opening a sticker link (?s=C-XXXX) -----
+async function handleStickerParam() {
+  if (!S.scanParam || !S.user) return;
+  const id = String(S.scanParam).toUpperCase().trim();
+  S.scanParam = null;
+  if (!/^(C|SH|SE)-[2-9A-HJKMNP-Z]{4}$/.test(id)) { toast('That sticker link isn\'t valid.'); return; }
+  openSheet({ type: 'stickerInfo', id, state: 'loading' });
+  try {
+    const snap = await getDoc(doc(db, 'stickers', id));
+    if (!S.sheet || S.sheet.type !== 'stickerInfo') return;
+    S.sheet.state = snap.exists() ? 'found' : 'missing';
+    S.sheet.data = snap.exists() ? snap.data() : null;
+  } catch (err) {
+    console.error(err);
+    if (S.sheet) S.sheet.state = 'missing';
+  }
+  renderSheet();
+}
+
+function stickerInfoSheet() {
+  const sh = S.sheet;
+  let body;
+  if (sh.state === 'loading') body = '<div class="spinner" style="margin:20px auto"></div>';
+  else if (sh.state === 'missing') body = '<p class="muted">We couldn\'t find this sticker. It may have been deleted.</p>';
+  else {
+    const t = STICKER_TYPES[sh.data.type] || { label: 'Sticker' };
+    body = sh.data.status === 'unclaimed'
+      ? `<p>This ${t.label.toLowerCase()} sticker hasn't been set up yet.</p><p class="muted small">Setting things up by scanning arrives in the next update.</p>`
+      : `<p>This ${t.label.toLowerCase()} sticker is already set up.</p>`;
+  }
+  return `${sheetHead(esc(sh.id))}${body}<button class="btn ghost block" style="margin-top:8px" onclick="closeSheet()">Close</button>`;
+}
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.sheet) closeSheet();
