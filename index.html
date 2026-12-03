@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F8F6F0">
+<title>WellStored</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F8F6F0; --card: #FFFFFF; --green: #4CAF50; --green-dark: #3D8F41; --green-soft: #E8F5E9;
+    --purple: #7C3AED; --purple-soft: #F1EAFE; --text: #1A1A2E; --muted: #6B7280; --border: #E5E0D8;
+    --danger: #DC2626; --danger-soft: #FDECEC; --amber-soft: #FFF6E0;
+    --r-card: 16px; --r-input: 8px; --r-modal: 24px;
+    --tabbar-h: 64px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Nunito Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, .brand, .btn, label, .tab, .badge { font-family: 'Nunito', system-ui, sans-serif; }
+  h1 { font-size: 26px; font-weight: 900; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 800; margin: 0 0 8px; }
+  h3 { font-size: 16px; font-weight: 800; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 14px; }
+  .center { text-align: center; }
+  button { font: inherit; cursor: pointer; }
+
+  /* Header */
+  .header { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .header-inner { max-width: 960px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 20px; color: var(--text); text-decoration: none; cursor: pointer; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--green); display: grid; place-items: center; }
+  .brand span b { color: var(--green-dark); }
+  .header-nav { margin-left: auto; display: none; gap: 4px; }
+  .header-nav button { background: none; border: 0; padding: 8px 14px; border-radius: var(--r-input); font-family: 'Nunito'; font-weight: 800; color: var(--muted); }
+  .header-nav button.active { background: var(--card); color: var(--text); box-shadow: 0 1px 0 var(--border); }
+
+  /* Main */
+  .main { max-width: 960px; margin: 0 auto; padding: 20px 16px calc(var(--tabbar-h) + 32px + env(safe-area-inset-bottom)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); padding: 18px; }
+  .stack > * + * { margin-top: 12px; }
+  .page-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+  .page-head .grow { flex: 1; min-width: 0; }
+  .back { background: none; border: 0; color: var(--muted); font-family: 'Nunito'; font-weight: 800; padding: 0; margin-bottom: 6px; }
+
+  /* Location cards */
+  .loc-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  .loc-card { display: flex; align-items: center; gap: 14px; cursor: pointer; transition: transform .08s ease, box-shadow .15s ease; text-align: left; width: 100%; }
+  .loc-card:hover { box-shadow: 0 4px 14px rgba(26,26,46,.06); }
+  .loc-card:active { transform: scale(.99); }
+  .loc-icon { width: 46px; height: 46px; border-radius: 12px; background: var(--green-soft); display: grid; place-items: center; flex-shrink: 0; }
+  .loc-card .name { font-family: 'Nunito'; font-weight: 800; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .loc-card .meta { color: var(--muted); font-size: 14px; }
+  .chev { margin-left: auto; color: var(--muted); font-size: 22px; }
+
+  .badge { display: inline-block; font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px; vertical-align: middle; }
+  .badge.owner { background: var(--purple-soft); color: var(--purple); }
+  .badge.editor { background: var(--green-soft); color: var(--green-dark); }
+  .badge.viewer { background: #EEF0F3; color: var(--muted); }
+  .badge.pending { background: var(--amber-soft); color: #9A6B00; }
+
+  /* Buttons & inputs */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: var(--r-input); padding: 11px 18px; font-weight: 800; font-size: 15px; transition: background .15s ease, opacity .15s ease; }
+  .btn.primary { background: var(--green); color: #fff; }
+  .btn.primary:hover { background: var(--green-dark); }
+  .btn.secondary { background: var(--purple); color: #fff; }
+  .btn.ghost { background: var(--card); border-color: var(--border); color: var(--text); }
+  .btn.text { background: none; color: var(--muted); }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn.danger-ghost { background: var(--card); border-color: #F3C4C4; color: var(--danger); }
+  .btn.sm { padding: 7px 12px; font-size: 14px; }
+  .btn.block { width: 100%; }
+  .btn[disabled] { opacity: .55; cursor: default; }
+  .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  label { display: block; font-weight: 800; font-size: 14px; margin: 0 0 6px; }
+  .field { margin-bottom: 14px; }
+  input[type=text], input[type=email], input[type=password], select {
+    width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--r-input); background: #fff; font: inherit; color: var(--text);
+  }
+  input:focus, select:focus { outline: 2px solid rgba(76,175,80,.35); border-color: var(--green); }
+  .inline-form { display: flex; gap: 8px; }
+  .inline-form input { flex: 1; min-width: 0; }
+  .inline-form select { width: auto; }
+  .error { background: var(--danger-soft); color: var(--danger); border-radius: var(--r-input); padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
+  .notice { background: var(--amber-soft); border-radius: var(--r-input); padding: 12px 14px; font-size: 14px; margin-top: 12px; }
+  .link { background: none; border: 0; color: var(--purple); font-weight: 700; padding: 0; }
+
+  /* Auth */
+  .auth-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+  .auth-card { width: 100%; max-width: 400px; }
+  .auth-brand { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 22px; }
+  .auth-brand .brand-mark { width: 52px; height: 52px; border-radius: 14px; }
+  .auth-tabs { display: flex; background: #EFEBE3; border-radius: 10px; padding: 4px; margin-bottom: 18px; }
+  .auth-tabs button { flex: 1; border: 0; background: none; padding: 9px; border-radius: 8px; font-family: 'Nunito'; font-weight: 800; color: var(--muted); }
+  .auth-tabs button.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+  /* Empty / onboarding */
+  .empty { text-align: center; padding: 36px 20px; }
+  .empty .big-icon { width: 72px; height: 72px; border-radius: 20px; background: var(--green-soft); display: grid; place-items: center; margin: 0 auto 16px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 14px 0 20px; }
+  .examples span { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--muted); }
+
+  /* Member rows */
+  .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .row:first-child { border-top: 0; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--purple-soft); color: var(--purple); display: grid; place-items: center; font-family: 'Nunito'; font-weight: 900; flex-shrink: 0; }
+  .row .who { flex: 1; min-width: 0; }
+  .row .who .n { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .who .e { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row select { width: auto; padding: 6px 8px; font-size: 14px; }
+  .icon-btn { background: none; border: 0; color: var(--muted); padding: 6px; border-radius: 6px; font-size: 18px; line-height: 1; }
+  .icon-btn:hover { background: var(--bg); color: var(--danger); }
+  .section-label { font-family: 'Nunito'; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 22px 0 8px; }
+  .avatars { display: flex; }
+  .avatars .avatar { width: 30px; height: 30px; font-size: 13px; border: 2px solid #fff; margin-left: -8px; }
+  .avatars .avatar:first-child { margin-left: 0; }
+
+  /* Tab bar (mobile) */
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--card); border-top: 1px solid var(--border); display: flex; padding-bottom: env(safe-area-inset-bottom); }
+  .tab { flex: 1; height: var(--tabbar-h); border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); font-weight: 800; font-size: 12px; }
+  .tab.active { color: var(--green-dark); }
+  .tab svg { width: 24px; height: 24px; }
+
+  /* Sheets */
+  .backdrop { position: fixed; inset: 0; background: rgba(26,26,46,.4); z-index: 50; animation: fade .18s ease; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; background: var(--card); border-radius: var(--r-modal) var(--r-modal) 0 0; max-height: 92vh; overflow-y: auto; padding: 10px 20px calc(24px + env(safe-area-inset-bottom)); animation: up .22s ease; }
+  .sheet-handle { width: 40px; height: 5px; border-radius: 3px; background: var(--border); margin: 0 auto 14px; }
+  .sheet-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .sheet-head h2 { margin: 0; flex: 1; }
+  .sheet-close { background: var(--bg); border: 0; width: 34px; height: 34px; border-radius: 50%; font-size: 18px; color: var(--muted); }
+  .invite-hero { width: 64px; height: 64px; border-radius: 18px; background: var(--purple-soft); display: grid; place-items: center; margin: 6px auto 14px; }
+  @keyframes up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes pop { from { transform: translate(-50%, -46%); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  /* Toast */
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); z-index: 60; background: var(--text); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s ease; max-width: calc(100vw - 32px); }
+  #toast.show { opacity: 1; }
+
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; margin: 40vh auto 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (min-width: 768px) {
+    .header-nav { display: flex; }
+    .tabbar { display: none; }
+    .main { padding-bottom: 48px; }
+    .loc-grid { grid-template-columns: 1fr 1fr; }
+    .sheet { left: 50%; top: 50%; bottom: auto; right: auto; width: 520px; max-height: 86vh; border-radius: var(--r-modal); transform: translate(-50%, -50%); padding: 22px 26px 26px; animation: pop .2s ease; }
+    .sheet-handle { display: none; }
+    #toast { bottom: 24px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="spinner"></div></div>
+<div id="sheet-root"></div>
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+  signOut, sendPasswordResetEmail, sendEmailVerification, updateProfile
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {
+  getFirestore, doc, setDoc, updateDoc, addDoc, getDocs, collection, query, where,
+  onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, deleteField
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+// ===================== CONFIG — paste your values =====================
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBXCOG1FPphb8VsdWCnTAwFm0sbTvzVjys",
+  authDomain: "wellstored-fac7d.firebaseapp.com",
+  projectId: "wellstored-fac7d",
+  storageBucket: "wellstored-fac7d.firebasestorage.app",
+  messagingSenderId: "785064494537",
+  appId: "1:785064494537:web:00319ca68a3b3193629418"
+};
+const WORKER_URL = 'https://wellstored-worker.matt-zmud.workers.dev';
+// ======================================================================
+
+const fbApp = initializeApp(FIREBASE_CONFIG);
+const auth = getAuth(fbApp);
+const db = getFirestore(fbApp);
+
+const params = new URLSearchParams(window.location.search);
+
+const S = {
+  booting: true,
+  user: null,
+  profile: null,
+  authMode: params.get('signup') ? 'signup' : 'login',
+  authError: '',
+  authBusy: false,
+  resetSent: false,
+  pendingName: '',
+  locations: [],
+  locationsLoaded: false,
+  myInvites: [],
+  dismissedInvites: new Set(),
+  locInvites: [],
+  view: 'home',
+  currentLocId: null,
+  justJoinedId: null,
+  sheet: null
+};
+
+let unsubs = [];
+let locInvitesUnsub = null;
+let pendingConfirm = null;
+
+// ===================== Helpers =====================
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const myEmail = () => (S.user?.email || '').toLowerCase();
+const myName = () => S.profile?.name || S.user?.displayName || myEmail().split('@')[0];
+const initial = s => (String(s || '?').trim()[0] || '?').toUpperCase();
+const ROLE_LABEL = { owner: 'Owner', editor: 'Editor', viewer: 'Viewer' };
+const ROLE_DESC = { editor: 'add and edit everything', viewer: 'view everything (read-only)' };
+const roleBadge = r => `<span class="badge ${esc(r)}">${esc(ROLE_LABEL[r] || r)}</span>`;
+const locById = id => S.locations.find(l => l.id === id);
+const currentLoc = () => locById(S.currentLocId);
+const myRole = loc => (loc && loc.roles ? loc.roles[S.user.uid] : null);
+const canEdit = loc => ['owner', 'editor'].includes(myRole(loc));
+const isOwner = loc => !!loc && loc.ownerUid === S.user.uid;
+const memberCount = loc => (loc.memberUids || []).length;
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+function setBusy(btn, busy, label) {
+  if (!btn) return;
+  if (busy) { btn.dataset.label = btn.innerHTML; btn.innerHTML = label || 'Working…'; btn.disabled = true; }
+  else { btn.innerHTML = btn.dataset.label || btn.innerHTML; btn.disabled = false; }
+}
+
+function friendlyAuthError(err) {
+  const code = err?.code || '';
+  if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) return 'Email or password is incorrect.';
+  if (code.includes('email-already-in-use')) return 'An account with that email already exists. Try logging in.';
+  if (code.includes('weak-password')) return 'Password must be at least 6 characters.';
+  if (code.includes('invalid-email')) return 'That email address doesn\'t look right.';
+  if (code.includes('too-many-requests')) return 'Too many attempts. Please wait a minute and try again.';
+  if (code.includes('network')) return 'Network error. Check your connection.';
+  return err?.message || 'Something went wrong.';
+}
+
+const ICONS = {
+  box: (c = '#fff', s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>`,
+  warehouse: (c = '#3D8F41', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>`,
+  user: (c = 'currentColor', s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>`,
+  people: (c = '#7C3AED', s = 30) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M16 14.6c3 .2 5.5 2 5.5 5.4"/></svg>`
+};
+
+// ===================== Auth lifecycle =====================
+function clearListeners() {
+  unsubs.forEach(u => { try { u(); } catch (e) {} });
+  unsubs = [];
+  stopLocInvites();
+}
+
+async function ensureUserDocs(user) {
+  const email = (user.email || '').toLowerCase();
+  const name = user.displayName || S.pendingName || '';
+  const data = { email, lastSeenAt: serverTimestamp() };
+  if (name) data.name = name;
+  await setDoc(doc(db, 'users', user.uid), data, { merge: true });
+  if (email) await setDoc(doc(db, 'accounts', email), { uid: user.uid }, { merge: true });
+}
+
+function startListeners() {
+  const uid = S.user.uid;
+  unsubs.push(onSnapshot(doc(db, 'users', uid), snap => {
+    S.profile = snap.data() || {};
+    render();
+  }, err => console.error('profile listener', err)));
+
+  unsubs.push(onSnapshot(query(collection(db, 'locations'), where('memberUids', 'array-contains', uid)), snap => {
+    S.locations = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    S.locationsLoaded = true;
+    if (S.currentLocId && !locById(S.currentLocId) && S.currentLocId !== S.justJoinedId) {
+      S.currentLocId = null;
+      S.view = 'home';
+      if (S.sheet && S.sheet.locId) closeSheet();
+      toast('You no longer have access to that location.');
+    }
+    if (S.justJoinedId && locById(S.justJoinedId)) S.justJoinedId = null;
+    render();
+  }, err => { console.error('locations listener', err); toast('Could not load your locations.'); }));
+
+  unsubs.push(onSnapshot(query(collection(db, 'invites'), where('email', '==', myEmail()), where('status', '==', 'pending')), snap => {
+    S.myInvites = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // Already a member (e.g. invited twice)? Quietly decline the extra invite.
+    S.myInvites.filter(i => locById(i.locationId)).forEach(i => {
+      updateDoc(doc(db, 'invites', i.id), { status: 'declined', respondedAt: serverTimestamp() }).catch(() => {});
+    });
+    S.myInvites = S.myInvites.filter(i => !locById(i.locationId));
+    maybeShowInvite();
+    refreshSheetLive();
+  }, err => console.error('invites listener', err)));
+}
+
+onAuthStateChanged(auth, async user => {
+  clearListeners();
+  S.user = user;
+  S.booting = false;
+  if (!user) {
+    S.profile = null; S.locations = []; S.locationsLoaded = false; S.myInvites = [];
+    S.view = 'home'; S.currentLocId = null; S.sheet = null;
+    renderSheet();
+    render();
+    return;
+  }
+  try { await ensureUserDocs(user); } catch (e) { console.error('ensureUserDocs', e); }
+  startListeners();
+  render();
+});
+
+// ===================== Auth actions =====================
+window.setAuthMode = function (mode) {
+  S.authMode = mode; S.authError = ''; S.resetSent = false;
+  render();
+};
+
+window.handleLogin = async function (e) {
+  e.preventDefault();
+  const f = e.target;
+  S.authError = '';
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Logging in…');
+  try {
+    await signInWithEmailAndPassword(auth, f.email.value.trim(), f.password.value);
+  } catch (err) {
+    S.authError = friendlyAuthError(err);
+    setBusy(btn, false);
+    render();
+  }
+};
+
+window.handleSignup = async function (e) {
+  e.preventDefault();
+  const f = e.target;
+  const name = f.name.value.trim();
+  if (!name) { S.authError = 'Please enter your name.'; render(); return; }
+  S.authError = '';
+  S.pendingName = name;
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Creating account…');
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, f.email.value.trim(), f.password.value);
+    await updateProfile(cred.user, { displayName: name });
+    await setDoc(doc(db, 'users', cred.user.uid), { name }, { merge: true });
+    try { await sendEmailVerification(cred.user, { url: window.location.origin + '/' }); } catch (e2) { console.warn('verification email', e2); }
+  } catch (err) {
+    S.authError = friendlyAuthError(err);
+    setBusy(btn, false);
+    render();
+  }
+};
+
+window.handleReset = async function (e) {
+  e.preventDefault();
+  const f = e.target;
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Sending…');
+  try {
+    await sendPasswordResetEmail(auth, f.email.value.trim());
+    S.resetSent = true; S.authError = '';
+  } catch (err) {
+    S.authError = friendlyAuthError(err);
+  }
+  render();
+};
+
+window.logOut = async function () {
+  await signOut(auth);
+};
+
+// ===================== Navigation =====================
+window.goHome = function () {
+  S.view = 'home'; S.currentLocId = null;
+  render(); window.scrollTo(0, 0);
+};
+window.goProfile = function () {
+  S.view = 'profile';
+  render(); window.scrollTo(0, 0);
+};
+window.openLocation = function (id) {
+  S.view = 'location'; S.currentLocId = id;
+  try { localStorage.setItem('ws_lastLocation', id); } catch (e) {}
+  render(); window.scrollTo(0, 0);
+};
+
+// ===================== Views =====================
+function render() {
+  const app = document.getElementById('app');
+  if (S.booting) { app.innerHTML = '<div class="spinner"></div>'; return; }
+  if (!S.user) { app.innerHTML = authView(); return; }
+
+  let body;
+  if (!S.locationsLoaded) body = '<div class="spinner" style="margin-top:20vh"></div>';
+  else if (S.view === 'profile') body = profileView();
+  else if (S.view === 'location' && currentLoc()) body = locationView();
+  else if (S.view === 'location' && S.justJoinedId) body = '<div class="spinner" style="margin-top:20vh"></div>';
+  else if (S.locations.length === 0) body = onboardingView();
+  else body = homeView();
+
+  app.innerHTML = headerView() + `<main class="main">${body}</main>` + tabBarView();
+  refreshSheetLive();
+}
+
+function headerView() {
+  const homeActive = S.view !== 'profile';
+  return `
+  <header class="header"><div class="header-inner">
+    <a class="brand" onclick="goHome()"><span class="brand-mark">${ICONS.box()}</span><span>Well<b>Stored</b></span></a>
+    <nav class="header-nav">
+      <button class="${homeActive ? 'active' : ''}" onclick="goHome()">Locations</button>
+      <button class="${!homeActive ? 'active' : ''}" onclick="goProfile()">Profile</button>
+    </nav>
+  </div></header>`;
+}
+
+function tabBarView() {
+  const homeActive = S.view !== 'profile';
+  return `
+  <nav class="tabbar">
+    <button class="tab ${homeActive ? 'active' : ''}" onclick="goHome()">${ICONS.warehouse('currentColor')}Locations</button>
+    <button class="tab ${!homeActive ? 'active' : ''}" onclick="goProfile()">${ICONS.user()}Profile</button>
+  </nav>`;
+}
+
+function authView() {
+  const m = S.authMode;
+  const err = S.authError ? `<div class="error">${esc(S.authError)}</div>` : '';
+  let form;
+  if (m === 'reset') {
+    form = S.resetSent
+      ? `<p>If an account exists for that email, a reset link is on its way.</p>
+         <button class="btn primary block" onclick="setAuthMode('login')">Back to log in</button>`
+      : `<h2>Reset your password</h2>
+         <p class="muted small">We'll email you a link to choose a new one.</p>
+         ${err}
+         <form onsubmit="handleReset(event)">
+           <div class="field"><label for="r-email">Email</label><input id="r-email" name="email" type="email" autocomplete="email" required></div>
+           <button class="btn primary block" type="submit">Send reset link</button>
+         </form>
+         <p class="center small" style="margin-top:14px"><button class="link" onclick="setAuthMode('login')">Back to log in</button></p>`;
+  } else {
+    form = `
+      <div class="auth-tabs">
+        <button class="${m === 'login' ? 'active' : ''}" onclick="setAuthMode('login')">Log in</button>
+        <button class="${m === 'signup' ? 'active' : ''}" onclick="setAuthMode('signup')">Create account</button>
+      </div>
+      ${err}
+      ${m === 'signup' ? `
+        <form onsubmit="handleSignup(event)">
+          <div class="field"><label for="s-name">Your name</label><input id="s-name" name="name" type="text" autocomplete="name" required></div>
+          <div class="field"><label for="s-email">Email</label><input id="s-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="s-pass">Password</label><input id="s-pass" name="password" type="password" autocomplete="new-password" minlength="6" required></div>
+          <p class="muted small">If someone invited you, use the email address the invite was sent to.</p>
+          <button class="btn primary block" type="submit">Create account</button>
+        </form>` : `
+        <form onsubmit="handleLogin(event)">
+          <div class="field"><label for="l-email">Email</label><input id="l-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="l-pass">Password</label><input id="l-pass" name="password" type="password" autocomplete="current-password" required></div>
+          <button class="btn primary block" type="submit">Log in</button>
+        </form>
+        <p class="center small" style="margin-top:14px"><button class="link" onclick="setAuthMode('reset')">Forgot password?</button></p>`}
+    `;
+  }
+  return `
+  <div class="auth-wrap"><div class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-mark">${ICONS.box('#fff', 28)}</span>
+      <div class="brand" style="font-size:26px"><span>Well<b>Stored</b></span></div>
+      <p class="muted center small" style="margin:0">Know what's in every box.</p>
+    </div>
+    <div class="card">${form}</div>
+  </div></div>`;
+}
+
+function onboardingView() {
+  return `
+  <div class="card empty">
+    <div class="big-icon">${ICONS.warehouse('#3D8F41', 36)}</div>
+    <h1>Welcome${S.profile?.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''}!</h1>
+    <p class="muted">Start by creating a storage location. That's anywhere you keep things in boxes and bins.</p>
+    <div class="examples"><span>CubeSmart Ypsi</span><span>My Basement</span><span>Mom &amp; Dad's House</span><span>Craft Closet</span></div>
+    <button class="btn primary" onclick="openNewLocation()">Create a storage location</button>
+    ${S.myInvites.length ? `<p class="small muted" style="margin-top:16px">You have a pending invite. <button class="link" onclick="showInvite('${S.myInvites[0].id}')">View it</button></p>` : ''}
+  </div>`;
+}
+
+function homeView() {
+  const cards = S.locations.map(loc => {
+    const n = memberCount(loc);
+    return `
+    <button class="card loc-card" onclick="openLocation('${loc.id}')">
+      <span class="loc-icon">${ICONS.warehouse()}</span>
+      <span style="min-width:0">
+        <div class="name">${esc(loc.name)}</div>
+        <div class="meta">${roleBadge(myRole(loc))} &nbsp;${n} ${n === 1 ? 'person' : 'people'}</div>
+      </span>
+      <span class="chev">›</span>
+    </button>`;
+  }).join('');
+  const inviteBanner = S.myInvites.length ? `
+    <div class="card" style="margin-bottom:14px;display:flex;align-items:center;gap:12px;background:var(--purple-soft);border-color:#E2D4FC">
+      <span style="flex:1"><b>${esc(S.myInvites[0].invitedByName || 'Someone')}</b> invited you to <b>${esc(S.myInvites[0].locationName)}</b>${S.myInvites.length > 1 ? ` (+${S.myInvites.length - 1} more)` : ''}</span>
+      <button class="btn secondary sm" onclick="showInvite('${S.myInvites[0].id}')">View</button>
+    </div>` : '';
+  return `
+  <div class="page-head">
+    <div class="grow"><h1>Your locations</h1><p class="muted" style="margin:0">Pick a location to work in.</p></div>
+    <button class="btn primary sm" onclick="openNewLocation()">+ New</button>
+  </div>
+  ${inviteBanner}
+  <div class="loc-grid">${cards}</div>`;
+}
+
+function locationView() {
+  const loc = currentLoc();
+  const role = myRole(loc);
+  const uids = loc.memberUids || [];
+  const avatars = uids.slice(0, 5).map(u => {
+    const m = (loc.members || {})[u] || {};
+    return `<span class="avatar" title="${esc(m.name || m.email || '')}">${esc(initial(m.name || m.email))}</span>`;
+  }).join('');
+  return `
+  <button class="back" onclick="goHome()">‹ Locations</button>
+  <div class="page-head">
+    <div class="grow">
+      <h1>${esc(loc.name)}</h1>
+      <div>${roleBadge(role)}</div>
+    </div>
+    <button class="btn ghost sm" onclick="openLocSettings('${loc.id}')">${ICONS.people('currentColor', 18)} People &amp; settings</button>
+  </div>
+
+  <div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:12px;cursor:pointer" onclick="openLocSettings('${loc.id}')">
+    <div class="avatars">${avatars}</div>
+    <div class="muted small" style="flex:1">${uids.length === 1 ? 'Only you so far' : uids.length + ' people share this location'}</div>
+    ${canEdit(loc) ? '<span class="link small">Invite</span>' : ''}
+  </div>
+
+  <div class="card empty">
+    <div class="big-icon">${ICONS.box('#3D8F41', 36)}</div>
+    <h2>No containers yet</h2>
+    <p class="muted" style="margin:0">Printing stickers and scanning boxes come in the next update.</p>
+  </div>`;
+}
+
+function profileView() {
+  const verified = auth.currentUser?.emailVerified;
+  return `
+  <div class="page-head"><div class="grow"><h1>Profile</h1></div></div>
+  <div class="card stack">
+    <div style="display:flex;align-items:center;gap:14px">
+      <span class="avatar" style="width:52px;height:52px;font-size:22px">${esc(initial(myName()))}</span>
+      <div style="flex:1;min-width:0">
+        <div style="font-family:Nunito;font-weight:800;font-size:18px">${esc(myName())}</div>
+        <div class="muted small">${esc(S.user.email)}</div>
+      </div>
+      <button class="btn ghost sm" onclick="openEditName()">Edit</button>
+    </div>
+    <div class="row" style="border-top:1px solid var(--border);padding-top:14px">
+      <div class="who"><div class="n">Email confirmed</div><div class="e">${verified ? 'Yes' : 'Not yet. Needed to accept invites.'}</div></div>
+      ${verified ? '<span class="badge editor">Confirmed</span>' : '<button class="btn ghost sm" onclick="resendVerification(this)">Send link</button>'}
+    </div>
+  </div>
+  <div style="margin-top:16px"><button class="btn danger-ghost block" onclick="logOut()">Log out</button></div>`;
+}
+
+// ===================== Sheets =====================
+function openSheet(sheet) {
+  S.sheet = sheet;
+  renderSheet();
+}
+
+window.closeSheet = function () {
+  const wasInvite = S.sheet && S.sheet.type === 'invite';
+  S.sheet = null;
+  pendingConfirm = null;
+  stopLocInvites();
+  renderSheet();
+  if (!wasInvite) setTimeout(maybeShowInvite, 250);
+};
+const closeSheet = window.closeSheet;
+
+function renderSheet() {
+  const root = document.getElementById('sheet-root');
+  if (!S.sheet || !S.user) { root.innerHTML = ''; return; }
+  root.innerHTML = `<div class="backdrop" onclick="closeSheet()"></div><div class="sheet" role="dialog" aria-modal="true">${sheetBody()}</div>`;
+  const f = root.querySelector('[autofocus]');
+  if (f && window.matchMedia('(min-width: 768px)').matches) f.focus();
+}
+
+function sheetBody() {
+  const t = S.sheet.type;
+  if (t === 'newLocation') return newLocationSheet();
+  if (t === 'locSettings') return locSettingsSheet();
+  if (t === 'invite') return inviteSheet();
+  if (t === 'confirm') return confirmSheet();
+  if (t === 'editName') return editNameSheet();
+  return '';
+}
+
+function sheetHead(title) {
+  return `<div class="sheet-handle"></div><div class="sheet-head"><h2>${title}</h2><button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button></div>`;
+}
+
+// Updates only the live-data parts of an open sheet, so typed input isn't wiped.
+function refreshSheetLive() {
+  if (!S.sheet) return;
+  if (S.sheet.type === 'invite') {
+    if (!S.myInvites.find(i => i.id === S.sheet.id)) { closeSheet(); }
+    return;
+  }
+  if (S.sheet.type === 'locSettings') {
+    const loc = locById(S.sheet.locId);
+    if (!loc) { closeSheet(); return; }
+    const m = document.getElementById('ls-members');
+    if (m) m.innerHTML = membersListHtml(loc);
+    const i = document.getElementById('ls-invites');
+    if (i) i.innerHTML = pendingInvitesHtml(loc);
+  }
+}
+
+// ----- New location -----
+window.openNewLocation = function () { openSheet({ type: 'newLocation' }); };
+
+function newLocationSheet() {
+  return `
+  ${sheetHead('New storage location')}
+  <form onsubmit="createLocation(event)">
+    <div class="field">
+      <label for="nl-name">Name</label>
+      <input id="nl-name" name="name" type="text" maxlength="80" placeholder="e.g. CubeSmart Ypsi" required autofocus>
+    </div>
+    <p class="muted small">You'll be the owner. You can invite others to help manage it after it's created.</p>
+    <button class="btn primary block" type="submit">Create location</button>
+  </form>`;
+}
+
+window.createLocation = async function (e) {
+  e.preventDefault();
+  const f = e.target;
+  const name = f.name.value.trim();
+  if (!name) return;
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Creating…');
+  const uid = S.user.uid;
+  try {
+    const ref = await addDoc(collection(db, 'locations'), {
+      name,
+      ownerUid: uid,
+      memberUids: [uid],
+      roles: { [uid]: 'owner' },
+      members: { [uid]: { name: myName(), email: myEmail(), joinedAt: serverTimestamp() } },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    S.justJoinedId = ref.id;
+    closeSheet();
+    openLocation(ref.id);
+  } catch (err) {
+    console.error(err);
+    toast('Could not create the location.');
+    setBusy(btn, false);
+  }
+};
+
+// ----- Location settings -----
+window.openLocSettings = function (locId) {
+  openSheet({ type: 'locSettings', locId });
+  startLocInvites(locId);
+};
+
+function startLocInvites(locId) {
+  stopLocInvites();
+  S.locInvites = [];
+  locInvitesUnsub = onSnapshot(
+    query(collection(db, 'invites'), where('locationId', '==', locId), where('status', '==', 'pending')),
+    snap => {
+      S.locInvites = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.email || '').localeCompare(b.email || ''));
+      refreshSheetLive();
+    },
+    err => console.error('location invites', err)
+  );
+}
+function stopLocInvites() {
+  if (locInvitesUnsub) { try { locInvitesUnsub(); } catch (e) {} }
+  locInvitesUnsub = null;
+  S.locInvites = [];
+}
+
+function locSettingsSheet() {
+  const loc = locById(S.sheet.locId);
+  if (!loc) return '';
+  const editable = canEdit(loc);
+  const owner = isOwner(loc);
+  return `
+  ${sheetHead('People &amp; settings')}
+
+  ${editable ? `
+  <div class="section-label" style="margin-top:0">Location name</div>
+  <form class="inline-form" onsubmit="renameLocation(event)">
+    <input name="name" type="text" maxlength="80" value="${esc(loc.name)}" required>
+    <button class="btn ghost" type="submit">Save</button>
+  </form>` : `<p><b>${esc(loc.name)}</b></p>`}
+
+  <div class="section-label">People</div>
+  <div id="ls-members">${membersListHtml(loc)}</div>
+
+  ${editable ? `
+  <div class="section-label">Invite someone</div>
+  <form onsubmit="sendInvite(event)">
+    <div class="field"><input name="email" type="email" placeholder="Their email address" autocomplete="off" required></div>
+    <div class="inline-form">
+      <select name="role" aria-label="Role">
+        <option value="editor">Editor: can add and edit</option>
+        <option value="viewer">Viewer: read-only</option>
+      </select>
+      <button class="btn primary" type="submit">Send invite</button>
+    </div>
+  </form>
+  <div id="ls-invites">${pendingInvitesHtml(loc)}</div>` : ''}
+
+  <div class="section-label">${owner ? 'Danger zone' : 'Leave'}</div>
+  ${owner
+    ? `<button class="btn danger-ghost block" onclick="confirmDeleteLocation('${loc.id}')">Delete this location</button>`
+    : `<button class="btn danger-ghost block" onclick="confirmLeaveLocation('${loc.id}')">Leave this location</button>`}`;
+}
+
+function membersListHtml(loc) {
+  const owner = isOwner(loc);
+  const members = loc.members || {};
+  const uids = [...(loc.memberUids || [])].sort((a, b) => {
+    if (a === loc.ownerUid) return -1;
+    if (b === loc.ownerUid) return 1;
+    return ((members[a] || {}).name || '').localeCompare((members[b] || {}).name || '');
+  });
+  return uids.map(uid => {
+    const m = members[uid] || {};
+    const role = (loc.roles || {})[uid];
+    const isMe = uid === S.user.uid;
+    let control = roleBadge(role);
+    if (owner && uid !== loc.ownerUid) {
+      control = `
+        <select onchange="changeRole('${loc.id}','${uid}',this.value)" aria-label="Role">
+          <option value="editor" ${role === 'editor' ? 'selected' : ''}>Editor</option>
+          <option value="viewer" ${role === 'viewer' ? 'selected' : ''}>Viewer</option>
+        </select>
+        <button class="icon-btn" title="Remove" onclick="confirmRemoveMember('${loc.id}','${uid}')">✕</button>`;
+    }
+    return `
+    <div class="row">
+      <span class="avatar">${esc(initial(m.name || m.email))}</span>
+      <div class="who"><div class="n">${esc(m.name || 'Member')}${isMe ? ' <span class="muted small">(you)</span>' : ''}</div><div class="e">${esc(m.email || '')}</div></div>
+      ${control}
+    </div>`;
+  }).join('');
+}
+
+function pendingInvitesHtml(loc) {
+  if (!S.locInvites.length) return '';
+  const rows = S.locInvites.map(inv => {
+    const mine = inv.invitedByUid === S.user.uid;
+    return `
+    <div class="row">
+      <span class="avatar" style="background:var(--amber-soft);color:#9A6B00">${esc(initial(inv.email))}</span>
+      <div class="who"><div class="n">${esc(inv.email)}</div><div class="e">${esc(ROLE_LABEL[inv.role] || inv.role)} · invited by ${esc(mine ? 'you' : (inv.invitedByName || 'someone'))}</div></div>
+      ${mine ? `<button class="btn text sm" onclick="resendInvite('${inv.id}',this)">Resend</button>` : ''}
+      <button class="icon-btn" title="Cancel invite" onclick="revokeInvite('${inv.id}')">✕</button>
+    </div>`;
+  }).join('');
+  return `<div class="section-label">Pending invites</div>${rows}`;
+}
+
+window.renameLocation = async function (e) {
+  e.preventDefault();
+  const loc = locById(S.sheet.locId);
+  const name = e.target.name.value.trim();
+  if (!loc || !name || name === loc.name) return;
+  try {
+    await updateDoc(doc(db, 'locations', loc.id), { name, updatedAt: serverTimestamp() });
+    toast('Name saved');
+  } catch (err) { console.error(err); toast('Could not rename.'); }
+};
+
+window.changeRole = async function (locId, uid, role) {
+  try {
+    await updateDoc(doc(db, 'locations', locId), { [`roles.${uid}`]: role, updatedAt: serverTimestamp() });
+    toast('Role updated');
+  } catch (err) { console.error(err); toast('Could not change role.'); }
+};
+
+window.confirmRemoveMember = function (locId, uid) {
+  const loc = locById(locId);
+  const m = (loc.members || {})[uid] || {};
+  askConfirm({
+    title: 'Remove ' + esc(m.name || m.email || 'member') + '?',
+    message: `They'll lose access to <b>${esc(loc.name)}</b>. You can invite them again later.`,
+    confirmLabel: 'Remove',
+    danger: true,
+    back: { type: 'locSettings', locId },
+    action: async () => {
+      await updateDoc(doc(db, 'locations', locId), {
+        memberUids: arrayRemove(uid),
+        [`roles.${uid}`]: deleteField(),
+        [`members.${uid}`]: deleteField(),
+        updatedAt: serverTimestamp()
+      });
+      toast('Removed');
+    }
+  });
+};
+
+// ----- Inviting -----
+async function callWorker(payload) {
+  const idToken = await auth.currentUser.getIdToken();
+  const r = await fetch(WORKER_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, idToken })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+
+window.sendInvite = async function (e) {
+  e.preventDefault();
+  const f = e.target;
+  const loc = locById(S.sheet.locId);
+  if (!loc) return;
+  const email = f.email.value.trim().toLowerCase();
+  const role = f.role.value === 'viewer' ? 'viewer' : 'editor';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Enter a valid email address.'); return; }
+  if (email === myEmail()) { toast('That\'s you!'); return; }
+  if (Object.values(loc.members || {}).some(m => (m.email || '').toLowerCase() === email)) { toast('They\'re already a member.'); return; }
+  if (S.locInvites.some(i => i.email === email)) { toast('Already invited. Use Resend below.'); return; }
+
+  const btn = f.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Sending…');
+  const ref = doc(collection(db, 'invites'));
+  try {
+    await setDoc(ref, {
+      locationId: loc.id,
+      locationName: loc.name,
+      email,
+      role,
+      invitedByUid: S.user.uid,
+      invitedByName: myName(),
+      status: 'pending',
+      createdAt: serverTimestamp()
+    });
+  } catch (err) {
+    console.error(err);
+    toast('Could not create the invite.');
+    setBusy(btn, false);
+    return;
+  }
+  f.email.value = '';
+  try {
+    await callWorker({ action: 'sendInvite', inviteId: ref.id });
+    toast('Invite sent to ' + email);
+  } catch (err) {
+    console.error(err);
+    toast('Invite saved, but the email didn\'t send. Try Resend.');
+  }
+  setBusy(btn, false);
+};
+
+window.resendInvite = async function (id, btn) {
+  setBusy(btn, true, '…');
+  try {
+    await callWorker({ action: 'sendInvite', inviteId: id });
+    toast('Invite email sent again');
+  } catch (err) { console.error(err); toast('Email failed: ' + err.message); }
+  setBusy(btn, false);
+};
+
+window.revokeInvite = async function (id) {
+  try {
+    await updateDoc(doc(db, 'invites', id), { status: 'revoked', respondedAt: serverTimestamp() });
+    toast('Invite cancelled');
+  } catch (err) { console.error(err); toast('Could not cancel invite.'); }
+};
+
+// ----- Receiving invites -----
+function maybeShowInvite() {
+  if (!S.user || S.sheet) return;
+  const next = S.myInvites.find(i => !S.dismissedInvites.has(i.id));
+  if (next) openSheet({ type: 'invite', id: next.id });
+}
+
+window.showInvite = function (id) { openSheet({ type: 'invite', id }); };
+
+function inviteSheet() {
+  const inv = S.myInvites.find(i => i.id === S.sheet.id);
+  if (!inv) return '';
+  const verified = auth.currentUser?.emailVerified;
+  const intro = `
+    <div class="sheet-handle"></div>
+    <div class="invite-hero">${ICONS.people()}</div>
+    <h2 class="center">Join ${esc(inv.locationName)}?</h2>
+    <p class="center muted">${esc(inv.invitedByName || 'Someone')} invited you to help manage <b>${esc(inv.locationName)}</b> as ${inv.role === 'viewer' ? 'a viewer' : 'an editor'}. You'll be able to ${ROLE_DESC[inv.role] || 'view everything'}.</p>`;
+  if (verified) {
+    return intro + `
+    <div class="btn-col">
+      <button class="btn primary block" onclick="acceptInvite('${inv.id}',this)">Join location</button>
+      <button class="btn ghost block" onclick="declineInvite('${inv.id}')">Decline</button>
+      <button class="btn text block" onclick="laterInvite('${inv.id}')">Decide later</button>
+    </div>`;
+  }
+  return intro + `
+    <div class="notice">Before joining, please confirm your email address. We sent a link to <b>${esc(S.user.email)}</b>. Tap it, then come back here.</div>
+    <div class="btn-col">
+      <button class="btn primary block" onclick="checkVerified(this)">I've confirmed. Continue</button>
+      <button class="btn ghost block" onclick="resendVerification(this)">Send the link again</button>
+      <button class="btn text block" onclick="laterInvite('${inv.id}')">Decide later</button>
+    </div>`;
+}
+
+window.resendVerification = async function (btn) {
+  setBusy(btn, true, 'Sending…');
+  try {
+    await sendEmailVerification(auth.currentUser, { url: window.location.origin + '/' });
+    toast('Confirmation link sent to ' + S.user.email);
+  } catch (err) {
+    console.error(err);
+    toast(err?.code?.includes('too-many-requests') ? 'Link already sent. Check your inbox (and spam).' : 'Could not send the link.');
+  }
+  setBusy(btn, false);
+};
+
+window.checkVerified = async function (btn) {
+  setBusy(btn, true, 'Checking…');
+  try {
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    if (!auth.currentUser.emailVerified) toast('Not confirmed yet. Check your inbox (and spam).');
+  } catch (err) { console.error(err); }
+  renderSheet();
+  render();
+};
+
+window.acceptInvite = async function (id, btn) {
+  const inv = S.myInvites.find(i => i.id === id);
+  if (!inv) return;
+  setBusy(btn, true, 'Joining…');
+  const uid = S.user.uid;
+  try {
+    await auth.currentUser.getIdToken(true);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'locations', inv.locationId), {
+      memberUids: arrayUnion(uid),
+      [`roles.${uid}`]: inv.role,
+      [`members.${uid}`]: { name: myName(), email: myEmail(), joinedAt: serverTimestamp(), inviteId: id }
+    });
+    batch.update(doc(db, 'invites', id), { status: 'accepted', respondedAt: serverTimestamp(), acceptedUid: uid });
+    await batch.commit();
+    S.justJoinedId = inv.locationId;
+    S.sheet = null; renderSheet();
+    openLocation(inv.locationId);
+    toast('Welcome to ' + inv.locationName + '!');
+    setTimeout(maybeShowInvite, 400);
+  } catch (err) {
+    console.error(err);
+    setBusy(btn, false);
+    toast('Could not join. The invite may have been cancelled or the location deleted.');
+  }
+};
+
+window.declineInvite = async function (id) {
+  try {
+    await updateDoc(doc(db, 'invites', id), { status: 'declined', respondedAt: serverTimestamp() });
+    S.sheet = null; renderSheet();
+    setTimeout(maybeShowInvite, 250);
+  } catch (err) { console.error(err); toast('Could not decline.'); }
+};
+
+window.laterInvite = function (id) {
+  S.dismissedInvites.add(id);
+  S.sheet = null; renderSheet();
+  render();
+  setTimeout(maybeShowInvite, 250);
+};
+
+// ----- Leave / delete -----
+window.confirmLeaveLocation = function (locId) {
+  const loc = locById(locId);
+  askConfirm({
+    title: 'Leave ' + esc(loc.name) + '?',
+    message: 'You\'ll lose access until someone invites you again.',
+    confirmLabel: 'Leave',
+    danger: true,
+    back: { type: 'locSettings', locId },
+    action: async () => {
+      const uid = S.user.uid;
+      S.currentLocId = null; S.view = 'home';
+      await updateDoc(doc(db, 'locations', locId), {
+        memberUids: arrayRemove(uid),
+        [`roles.${uid}`]: deleteField(),
+        [`members.${uid}`]: deleteField()
+      });
+      toast('You left ' + loc.name);
+      render();
+    }
+  });
+};
+
+window.confirmDeleteLocation = function (locId) {
+  const loc = locById(locId);
+  askConfirm({
+    title: 'Delete ' + esc(loc.name) + '?',
+    message: 'This permanently deletes the location for everyone who shares it. It can\'t be undone.',
+    requireText: loc.name,
+    confirmLabel: 'Delete forever',
+    danger: true,
+    back: { type: 'locSettings', locId },
+    action: async () => {
+      const invSnap = await getDocs(query(collection(db, 'invites'), where('locationId', '==', locId)));
+      const batch = writeBatch(db);
+      invSnap.docs.forEach(d => batch.delete(d.ref));
+      batch.delete(doc(db, 'locations', locId));
+      S.currentLocId = null; S.view = 'home';
+      await batch.commit();
+      toast('Location deleted');
+      render();
+    }
+  });
+};
+
+// ----- Generic confirm -----
+function askConfirm(opts) {
+  pendingConfirm = opts;
+  stopLocInvites();
+  S.sheet = { type: 'confirm' };
+  renderSheet();
+}
+
+function confirmSheet() {
+  const c = pendingConfirm;
+  if (!c) return '';
+  return `
+  ${sheetHead(c.title)}
+  <p>${c.message}</p>
+  ${c.requireText ? `<div class="field"><label for="cf-text">Type <b>${esc(c.requireText)}</b> to confirm</label><input id="cf-text" type="text" autocomplete="off" oninput="confirmTextCheck(this.value)"></div>` : ''}
+  <div class="btn-row" style="justify-content:flex-end">
+    <button class="btn ghost" onclick="cancelConfirm()">Cancel</button>
+    <button id="cf-go" class="btn ${c.danger ? 'danger' : 'primary'}" onclick="runConfirm(this)" ${c.requireText ? 'disabled' : ''}>${esc(c.confirmLabel || 'Confirm')}</button>
+  </div>`;
+}
+
+window.confirmTextCheck = function (v) {
+  const go = document.getElementById('cf-go');
+  if (go && pendingConfirm) go.disabled = v.trim() !== pendingConfirm.requireText.trim();
+};
+
+window.cancelConfirm = function () {
+  const back = pendingConfirm && pendingConfirm.back;
+  pendingConfirm = null;
+  if (back && back.type === 'locSettings' && locById(back.locId)) openLocSettings(back.locId);
+  else closeSheet();
+};
+
+window.runConfirm = async function (btn) {
+  const c = pendingConfirm;
+  if (!c) return;
+  setBusy(btn, true, 'Working…');
+  try {
+    await c.action();
+    pendingConfirm = null;
+    if (c.back && c.back.type === 'locSettings' && locById(c.back.locId) && S.currentLocId === c.back.locId) openLocSettings(c.back.locId);
+    else closeSheet();
+  } catch (err) {
+    console.error(err);
+    toast('That didn\'t work. Please try again.');
+    setBusy(btn, false);
+  }
+};
+
+// ----- Edit name -----
+window.openEditName = function () { openSheet({ type: 'editName' }); };
+
+function editNameSheet() {
+  return `
+  ${sheetHead('Your name')}
+  <form onsubmit="saveName(event)">
+    <div class="field"><input name="name" type="text" maxlength="60" value="${esc(myName())}" required autofocus></div>
+    <p class="muted small">This is how you appear to people you share locations with.</p>
+    <button class="btn primary block" type="submit">Save</button>
+  </form>`;
+}
+
+window.saveName = async function (e) {
+  e.preventDefault();
+  const name = e.target.name.value.trim();
+  if (!name) return;
+  const btn = e.target.querySelector('button[type=submit]');
+  setBusy(btn, true, 'Saving…');
+  const uid = S.user.uid;
+  try {
+    await updateProfile(auth.currentUser, { displayName: name });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', uid), { name }, { merge: true });
+    S.locations.forEach(loc => batch.update(doc(db, 'locations', loc.id), { [`members.${uid}.name`]: name }));
+    await batch.commit();
+    closeSheet();
+    toast('Name updated');
+  } catch (err) {
+    console.error(err);
+    toast('Could not save your name.');
+    setBusy(btn, false);
+  }
+};
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.sheet) closeSheet();
+});
+</script>
+</body>
+</html>
