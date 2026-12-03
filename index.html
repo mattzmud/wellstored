@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style id="page-style"></style>
 <style>
   :root {
@@ -1519,7 +1520,7 @@ const FORMATS = {
   dymo4x6: {
     name: '4×6 thermal label (Dymo LabelWriter 4XL)',
     page: { w: 4, h: 6 }, layout: 'stack', sheet: false,
-    tip: 'In the print dialog, choose your LabelWriter 4XL with paper size 4×6 (1744907), margins None, and scale 100%. One sticker prints per label.'
+    tip: 'Most reliable: Download PDF, open it, and print to your LabelWriter 4XL with paper size 4×6 (1744907) at 100% / Actual size. Printing directly works too if you pick the same paper size, margins None and scale 100%.'
   },
   avery5163: {
     name: 'Avery 5163 / 8163 · 2"×4" · 10 per sheet',
@@ -1575,7 +1576,10 @@ function printView() {
     <button class="back" onclick="goStickers()">‹ Stickers</button>
     <div class="page-head">
       <div class="grow"><h1>Print stickers</h1><p class="muted" style="margin:0">${n} sticker${n === 1 ? '' : 's'}: ${esc(S.print.ids.slice(0, 6).join(', '))}${n > 6 ? '…' : ''}</p></div>
-      <button class="btn primary" onclick="doPrint()" ${n ? '' : 'disabled'}>Print</button>
+      <div class="btn-row">
+        <button class="btn ghost" onclick="downloadPdf(this)" ${n ? '' : 'disabled'}>Download PDF</button>
+        <button class="btn primary" onclick="doPrint()" ${n ? '' : 'disabled'}>Print</button>
+      </div>
     </div>
     <div class="print-layout">
       <div class="card">
@@ -1701,12 +1705,123 @@ function renderPrintPreview() {
     shown.map(pg => `<div class="pv-wrap" style="width:${pxW * scale}px;height:${pxH * scale}px"><div class="pv-scale" style="transform:scale(${scale})">${pg}</div></div>`).join('');
 }
 
+// Print must be called directly inside the click, or Safari/Chrome may silently ignore it.
 window.doPrint = function () {
-  const fmt = FORMATS[S.print.format];
-  document.getElementById('page-style').textContent = `@page { size: ${fmt.page.w}in ${fmt.page.h}in; margin: 0; }`;
-  document.getElementById('print-root').innerHTML = buildPages(S.print.format).join('');
-  setTimeout(() => window.print(), 60);
+  try {
+    const fmt = FORMATS[S.print.format];
+    document.getElementById('page-style').textContent = `@page { size: ${fmt.page.w}in ${fmt.page.h}in; margin: 0; }`;
+    document.getElementById('print-root').innerHTML = buildPages(S.print.format).join('');
+    void document.getElementById('print-root').offsetHeight;   // make sure the labels are laid out
+    window.print();
+  } catch (err) {
+    console.error('print', err);
+    toast('Printing failed. Try Download PDF instead.');
+  }
 };
+
+// ----- PDF (exact page size; best for label printers) -----
+window.downloadPdf = function (btn) {
+  if (!window.jspdf || !window.jspdf.jsPDF) { toast('PDF tool did not load. Refresh and try again.'); return; }
+  setBusy(btn, true, 'Building PDF…');
+  setTimeout(() => {
+    try {
+      const pdf = makePdf(S.print.format);
+      pdf.save('wellstored-stickers-' + S.print.format + '.pdf');
+    } catch (err) {
+      console.error('pdf', err);
+      toast('Could not build the PDF.');
+    }
+    setBusy(btn, false);
+  }, 30);
+};
+
+function makePdf(fmtKey) {
+  const fmt = FORMATS[fmtKey];
+  const { jsPDF } = window.jspdf;
+  const pw = fmt.page.w, ph = fmt.page.h;
+  const pdf = new jsPDF({ unit: 'in', format: [pw, ph], orientation: pw > ph ? 'landscape' : 'portrait' });
+  const ids = S.print.ids;
+  let first = true;
+  const newPage = () => { if (!first) pdf.addPage([pw, ph], pw > ph ? 'landscape' : 'portrait'); first = false; };
+
+  if (!fmt.grid) {
+    ids.forEach(id => { newPage(); pdfLabel(pdf, id, 0, 0, pw, ph, fmt.layout, false); });
+    return pdf;
+  }
+  const g = fmt.grid;
+  const per = g.cols * g.rows;
+  const nudge = getNudge(fmtKey);
+  const skip = Math.min(Math.max(0, S.print.skip || 0), per - 1);
+  const slots = Array(skip).fill(null).concat(ids);
+  for (let p = 0; p < slots.length; p += per) {
+    newPage();
+    slots.slice(p, p + per).forEach((id, i) => {
+      if (!id) return;
+      const c = i % g.cols, r = Math.floor(i / g.cols);
+      pdfLabel(pdf, id, g.left + c * g.dx + nudge.x, g.top + r * g.dy + nudge.y, g.w, g.h, fmt.layout, fmt.cut);
+    });
+  }
+  return pdf;
+}
+
+function pdfQr(pdf, text, x, y, size) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  const m = size / (n + 4);   // 2-module quiet zone each side, same as the screen version
+  pdf.setFillColor(0, 0, 0);
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (q.isDark(r, c)) pdf.rect(x + (c + 2) * m, y + (r + 2) * m, m * 1.02, m * 1.02, 'F');
+    }
+  }
+}
+
+// Writes text centered in a box, shrinking it until it fits the width.
+function pdfFitText(pdf, text, cx, cy, maxW, maxPt) {
+  pdf.setFont('helvetica', 'bold');
+  let pt = maxPt;
+  pdf.setFontSize(pt);
+  while (pt > 6 && pdf.getTextWidth(text) > maxW) { pt -= 1; pdf.setFontSize(pt); }
+  pdf.setTextColor(0, 0, 0);
+  pdf.text(text, cx, cy, { align: 'center', baseline: 'middle' });
+}
+
+function pdfLabel(pdf, id, x, y, w, h, layout, cut) {
+  const url = stickerUrl(id);
+  pdf.setDrawColor(0, 0, 0);
+  if (cut) {
+    pdf.setLineDashPattern([0.05, 0.05], 0);
+    pdf.setDrawColor(156, 163, 175);
+    pdf.setLineWidth(0.01);
+    pdf.rect(x, y, w, h, 'S');
+    pdf.setLineDashPattern([], 0);
+    pdf.setDrawColor(0, 0, 0);
+  }
+  if (layout === 'stack') {
+    const pad = 0.25;
+    const qrSize = Math.min(w - 2 * pad, h * 0.44);
+    pdfQr(pdf, url, x + (w - qrSize) / 2, y + pad, qrSize);
+    const idTop = y + pad + qrSize + 0.1;
+    const idH = 0.8;
+    pdfFitText(pdf, id, x + w / 2, idTop + idH / 2, w - 2 * pad, 60);
+    const boxTop = idTop + idH + 0.1;
+    pdf.setLineWidth(0.03);
+    pdf.roundedRect(x + pad, boxTop, w - 2 * pad, (y + h - pad) - boxTop, 0.08, 0.08, 'S');
+    return;
+  }
+  const p = Math.min(0.14, h * 0.09);
+  const q = h - 2 * p;
+  const rx = x + p + q + p;
+  const rw = w - (p + q + p) - p;
+  const rh = h - 2 * p;
+  const gap = p * 0.4;
+  pdfQr(pdf, url, x + p, y + p, q);
+  pdfFitText(pdf, id, rx + rw / 2, y + p + (rh / 2 - gap / 2) / 2, rw * 0.95, Math.max(8, (rh / 2) * 0.72 * 72));
+  pdf.setLineWidth(h < 1.5 ? 0.015 : 0.025);
+  pdf.roundedRect(rx, y + p + rh / 2 + gap / 2, rw, rh / 2 - gap / 2, 0.06, 0.06, 'S');
+}
 window.addEventListener('afterprint', () => {
   document.getElementById('print-root').innerHTML = '';
 });
